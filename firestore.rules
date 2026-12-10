@@ -1,0 +1,333 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyStr(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'category', 'xp', 'streak'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'avatarUrl', 'category',
+          'xp', 'streak', 'longestStreak', 'bio', 'ageGroup',
+          'language', 'country', 'timezone', 'theme', 'fontSize',
+          'highContrast', 'reduceMotion', 'dailyGoal', 'preferredDifficulty',
+          'studyReminders', 'notifications', 'notificationPreferences',
+          'pendingDailyChallenge', 'pendingWeeklyChallenge',
+          'seenChallengeKeys', 'seenChallengeTitles',
+          'aiInsightsCache', 'createdAt', 'lastActiveDate'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.category in ['student', 'senior']
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && (!('email' in data) || isValidShortStr(data.email, 254))
+        && (!('displayName' in data) || isValidShortStr(data.displayName, 100))
+        && (!('avatarUrl' in data) || isValidShortStr(data.avatarUrl, 350000))
+        && (!('longestStreak' in data) || (data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 10000))
+        && (!('bio' in data) || isValidShortStr(data.bio, 300))
+        && (!('ageGroup' in data) || isValidShortStr(data.ageGroup, 32))
+        && (!('language' in data) || isValidShortStr(data.language, 64))
+        && (!('country' in data) || isValidShortStr(data.country, 100))
+        && (!('timezone' in data) || isValidShortStr(data.timezone, 100))
+        && (!('theme' in data) || data.theme in ['light', 'dark', 'system'])
+        && (!('fontSize' in data) || (data.fontSize is number && data.fontSize >= 12 && data.fontSize <= 28))
+        && (!('highContrast' in data) || data.highContrast is bool)
+        && (!('reduceMotion' in data) || data.reduceMotion is bool)
+        && (!('dailyGoal' in data) || (data.dailyGoal is number && data.dailyGoal >= 1 && data.dailyGoal <= 20))
+        && (!('preferredDifficulty' in data) || data.preferredDifficulty in ['beginner', 'intermediate', 'adaptive'])
+        && (!('studyReminders' in data) || data.studyReminders is bool)
+        && (!('notifications' in data) || data.notifications is map)
+        && (!('notificationPreferences' in data) || data.notificationPreferences is bool)
+        && (!('pendingDailyChallenge' in data) || data.pendingDailyChallenge == null || data.pendingDailyChallenge is map)
+        && (!('pendingWeeklyChallenge' in data) || data.pendingWeeklyChallenge == null || data.pendingWeeklyChallenge is map)
+        && (!('seenChallengeKeys' in data) || (
+          data.seenChallengeKeys is list
+          && data.seenChallengeKeys.size() <= 150
+          && (data.seenChallengeKeys.size() == 0 || data.seenChallengeKeys[0] is string)
+        ))
+        && (!('seenChallengeTitles' in data) || (
+          data.seenChallengeTitles is list
+          && data.seenChallengeTitles.size() <= 150
+          && (data.seenChallengeTitles.size() == 0 || data.seenChallengeTitles[0] is string)
+        ))
+        && (!('aiInsightsCache' in data) || data.aiInsightsCache == null || data.aiInsightsCache is map)
+        && (!('createdAt' in data) || isValidShortStr(data.createdAt, 64))
+        && (!('lastActiveDate' in data) || isValidShortStr(data.lastActiveDate, 64));
+    }
+
+    function isValidUserProgress(data) {
+      return data.keys().hasAll(['userId', 'moduleId', 'status'])
+        && data.keys().hasOnly([
+          'userId', 'moduleId', 'completedLessons',
+          'scenarioScore', 'lastScenarioEvaluation', 'completedAt', 'status'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && isValidNonEmptyStr(data.moduleId, 64)
+        && data.status in ['in_progress', 'completed']
+        && (!('completedLessons' in data) || (
+          data.completedLessons is list
+          && data.completedLessons.size() <= 50
+          && (data.completedLessons.size() == 0 || data.completedLessons[0] is string)
+        ))
+        && (!('scenarioScore' in data) || (data.scenarioScore is number && data.scenarioScore >= 0 && data.scenarioScore <= 100))
+        && (!('lastScenarioEvaluation' in data) || data.lastScenarioEvaluation == null || data.lastScenarioEvaluation is map)
+        && (!('completedAt' in data) || isValidShortStr(data.completedAt, 64));
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['userId', 'type', 'xp', 'timestamp'])
+        && data.keys().hasOnly([
+          'userId', 'type', 'moduleId', 'scamType',
+          'title', 'score', 'xp', 'durationSec', 'timestamp'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.type in ['lesson', 'moduleScenario', 'daily', 'weekly']
+        && data.xp is number && data.xp >= 0 && data.xp <= 5000
+        && isValidNonEmptyStr(data.timestamp, 64)
+        && (!('moduleId' in data) || isValidShortStr(data.moduleId, 64))
+        && (!('scamType' in data) || isValidShortStr(data.scamType, 64))
+        && (!('title' in data) || isValidShortStr(data.title, 200))
+        && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400));
+    }
+
+    function isValidChallenge(data) {
+      return data.keys().hasAll(['userId', 'date', 'type', 'status'])
+        && data.keys().hasOnly([
+          'userId', 'date', 'weekId', 'type', 'title', 'scenarioKey',
+          'topicsUsed', 'scenario', 'evaluation', 'userResponses',
+          'status', 'score', 'xpAwarded', 'completedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && isValidNonEmptyStr(data.date, 32)
+        && data.type in ['daily', 'weekly']
+        && data.status in ['pending', 'completed']
+        && (!('weekId' in data) || isValidShortStr(data.weekId, 16))
+        && (!('title' in data) || isValidShortStr(data.title, 200))
+        && (!('scenarioKey' in data) || isValidShortStr(data.scenarioKey, 128))
+        && (!('topicsUsed' in data) || (
+          data.topicsUsed is list
+          && data.topicsUsed.size() <= 30
+          && (data.topicsUsed.size() == 0 || data.topicsUsed[0] is string)
+        ))
+        && (!('scenario' in data) || data.scenario is map)
+        && (!('evaluation' in data) || data.evaluation == null || data.evaluation is map)
+        && (!('userResponses' in data) || (
+          data.userResponses is list
+          && data.userResponses.size() <= 10
+          && (data.userResponses.size() == 0 || data.userResponses[0] is string)
+        ))
+        && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
+        && (!('xpAwarded' in data) || (data.xpAwarded is number && data.xpAwarded >= 0 && data.xpAwarded <= 2000))
+        && (!('completedAt' in data) || isValidShortStr(data.completedAt, 64));
+    }
+
+    function isValidBadge(data) {
+      return data.keys().hasAll(['userId', 'badgeId', 'unlockedAt'])
+        && data.keys().hasOnly(['userId', 'badgeId', 'title', 'description', 'unlockedAt'])
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && isValidNonEmptyStr(data.badgeId, 64)
+        && (!('title' in data) || isValidShortStr(data.title, 120))
+        && (!('description' in data) || isValidShortStr(data.description, 300))
+        && isValidNonEmptyStr(data.unlockedAt, 64);
+    }
+
+    function isValidWeeklyStat(data) {
+      return data.keys().hasAll(['weekId', 'userId', 'points', 'lessons', 'avgScore', 'streak', 'displayName', 'category'])
+        && data.keys().hasOnly(['weekId', 'userId', 'points', 'lessons', 'avgScore', 'scoreSum', 'scoreCount', 'streak', 'displayName', 'category', 'updatedAt'])
+        && data.weekId is string && data.weekId.size() == 8 && data.weekId.matches('^[0-9]{4}-W[0-9]{2}$')
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100
+        && data.category in ['student', 'senior']
+        && data.points is number && data.points >= 0 && data.points <= 10000000
+        && data.lessons is number && data.lessons >= 0 && data.lessons <= 100000
+        && data.avgScore is number && data.avgScore >= 0 && data.avgScore <= 100
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && (!('scoreSum' in data) || (data.scoreSum is number && data.scoreSum >= 0 && data.scoreSum <= 10000000))
+        && (!('scoreCount' in data) || (data.scoreCount is number && data.scoreCount >= 0 && data.scoreCount <= 100000))
+        && (!('updatedAt' in data) || isValidShortStr(data.updatedAt, 64));
+    }
+
+    // 1. Public Curriculum (read-only for everyone, client writes blocked)
+    match /modules/{moduleId} {
+      allow get: if isValidId(moduleId);
+      allow list: if true;
+      allow write: if false;
+    }
+
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId);
+      allow list: if true;
+      allow write: if false;
+    }
+
+    // 2. User Profiles (strictly owner-only, never listable to prevent PII scraping)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().category == existing().category
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'avatarUrl', 'xp', 'streak', 'longestStreak',
+          'bio', 'ageGroup', 'language', 'country', 'timezone',
+          'theme', 'fontSize', 'highContrast', 'reduceMotion',
+          'dailyGoal', 'preferredDifficulty', 'studyReminders',
+          'notifications', 'notificationPreferences',
+          'pendingDailyChallenge', 'pendingWeeklyChallenge',
+          'seenChallengeKeys', 'seenChallengeTitles',
+          'aiInsightsCache', 'lastActiveDate'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // 3. User Module & Lesson Progress (strictly owner-only)
+    match /userProgress/{progressId} {
+      allow get: if isSignedIn()
+        && isValidId(progressId)
+        && (resource == null
+          ? progressId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(progressId)
+        && isValidUserProgress(incoming())
+        && progressId == (request.auth.uid + '_' + incoming().moduleId);
+      allow update: if isSignedIn()
+        && isValidId(progressId)
+        && isValidUserProgress(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().moduleId == existing().moduleId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'completedLessons', 'scenarioScore', 'lastScenarioEvaluation', 'completedAt', 'status'
+        ]);
+      allow delete: if isSignedIn()
+        && isValidId(progressId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // 4. Activity Log (strictly owner-only, immutable entries)
+    match /activityLog/{logId} {
+      allow get: if isSignedIn()
+        && isValidId(logId)
+        && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidActivityLog(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 5. Daily & Weekly Challenges (strictly owner-only, locked once completed)
+    match /challenges/{challengeId} {
+      allow get: if isSignedIn()
+        && isValidId(challengeId)
+        && (resource == null
+          ? challengeId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(challengeId)
+        && isValidChallenge(incoming())
+        && challengeId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$');
+      allow update: if isSignedIn()
+        && isValidId(challengeId)
+        && isValidChallenge(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().type == existing().type
+        && existing().status != 'completed'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'weekId', 'title', 'scenarioKey', 'topicsUsed',
+          'scenario', 'evaluation', 'userResponses',
+          'status', 'score', 'xpAwarded', 'completedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 6. Badges (strictly owner-only)
+    match /badges/{badgeId} {
+      allow get: if isSignedIn()
+        && isValidId(badgeId)
+        && (resource == null
+          ? badgeId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(badgeId)
+        && isValidBadge(incoming())
+        && badgeId == (request.auth.uid + '_' + incoming().badgeId);
+      allow update: if isSignedIn()
+        && isValidId(badgeId)
+        && isValidBadge(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().badgeId == existing().badgeId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'unlockedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(badgeId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // 7. Public Leaderboard Stats (only non-PII public leaderboard fields; owner-only writes)
+    match /weeklyStats/{statId} {
+      allow get: if isSignedIn() && isValidId(statId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(statId)
+        && isValidWeeklyStat(incoming())
+        && statId == (incoming().weekId + '_' + request.auth.uid);
+      allow update: if isSignedIn()
+        && isValidId(statId)
+        && isValidWeeklyStat(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().weekId == existing().weekId
+        && statId == (incoming().weekId + '_' + request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'category', 'points', 'lessons',
+          'avgScore', 'scoreSum', 'scoreCount', 'streak', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isValidId(statId)
+        && existing().userId == request.auth.uid;
+    }
+  }
+}

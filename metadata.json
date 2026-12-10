@@ -1,0 +1,6 @@
+{
+  "name": "Aegis - Online Scam Education Platform",
+  "description": "Educating students and senior citizens on common online scams and safe digital practices with AI-powered scenarios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

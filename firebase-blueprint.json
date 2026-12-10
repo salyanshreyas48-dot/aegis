@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "User": {
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "avatarUrl": { "type": "string" },
+        "category": { "type": "string", "enum": ["student", "senior"] },
+        "xp": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "longestStreak": { "type": "integer" },
+        "bio": { "type": "string", "maxLength": 300 },
+        "ageGroup": { "type": "string" },
+        "language": { "type": "string" },
+        "country": { "type": "string" },
+        "timezone": { "type": "string" },
+        "notificationPreferences": { "type": "boolean" },
+        "notifications": {
+          "type": "object",
+          "properties": {
+            "dailyChallenge": { "type": "boolean" },
+            "weeklyChallenge": { "type": "boolean" },
+            "leaderboardUpdates": { "type": "boolean" }
+          }
+        },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "fontSize": { "type": "number" },
+        "highContrast": { "type": "boolean" },
+        "reduceMotion": { "type": "boolean" },
+        "dailyGoal": { "type": "integer" },
+        "preferredDifficulty": { "type": "string", "enum": ["beginner", "intermediate", "adaptive"] },
+        "studyReminders": { "type": "boolean" },
+        "pendingDailyChallenge": { "type": "object" },
+        "pendingWeeklyChallenge": { "type": "object" },
+        "seenChallengeKeys": { "type": "array", "items": { "type": "string" } },
+        "seenChallengeTitles": { "type": "array", "items": { "type": "string" } },
+        "aiInsightsCache": { "type": "object" },
+        "createdAt": { "type": "string" },
+        "lastActiveDate": { "type": "string" }
+      },
+      "required": ["uid", "email", "category", "xp", "streak"]
+    },
+    "UserProgress": {
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "moduleId": { "type": "string" },
+        "completedLessons": { "type": "array", "items": { "type": "string" } },
+        "scenarioScore": { "type": "number" },
+        "lastScenarioEvaluation": { "type": "object" },
+        "completedAt": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] }
+      },
+      "required": ["userId", "moduleId", "status"]
+    },
+    "Challenge": {
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string", "enum": ["daily", "weekly"] },
+        "topicsUsed": { "type": "array", "items": { "type": "string" } },
+        "scenario": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "score": { "type": "number" },
+        "xpAwarded": { "type": "integer" }
+      },
+      "required": ["userId", "date", "type", "status"]
+    },
+    "ActivityLog": {
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["lesson", "moduleScenario", "daily", "weekly"] },
+        "moduleId": { "type": "string" },
+        "score": { "type": "number" },
+        "xp": { "type": "integer" },
+        "timestamp": { "type": "string" },
+        "durationSec": { "type": "integer" }
+      },
+      "required": ["userId", "type", "timestamp", "xp"]
+    },
+    "WeeklyStat": {
+      "type": "object",
+      "properties": {
+        "weekId": { "type": "string", "pattern": "^[0-9]{4}-W[0-9]{2}$" },
+        "userId": { "type": "string" },
+        "points": { "type": "integer" },
+        "lessons": { "type": "integer" },
+        "avgScore": { "type": "number" },
+        "scoreSum": { "type": "number" },
+        "scoreCount": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["student", "senior"] },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["weekId", "userId", "points", "lessons", "avgScore", "streak", "displayName", "category"]
+    },
+    "Badge": {
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "badgeId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "unlockedAt": { "type": "string" }
+      },
+      "required": ["userId", "badgeId", "unlockedAt"]
+    }
+  },
+  "firestore": {
+    "paths": {
+      "/users/{userId}": {
+        "schema": "User",
+        "read": "request.auth != null && request.auth.uid == userId",
+        "write": "request.auth != null && request.auth.uid == userId"
+      },
+      "/userProgress/{progressId}": {
+        "schema": "UserProgress",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && (request.resource.data.userId == request.auth.uid || resource.data.userId == request.auth.uid)"
+      },
+      "/challenges/{challengeId}": {
+        "schema": "Challenge",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && (request.resource.data.userId == request.auth.uid || resource.data.userId == request.auth.uid)"
+      },
+      "/activityLog/{logId}": {
+        "schema": "ActivityLog",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      },
+      "/badges/{badgeId}": {
+        "schema": "Badge",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && (request.resource.data.userId == request.auth.uid || resource.data.userId == request.auth.uid)"
+      },
+      "/weeklyStats/{statId}": {
+        "schema": "WeeklyStat",
+        "read": "true",
+        "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      }
+    }
+  }
+}

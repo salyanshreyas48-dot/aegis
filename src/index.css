@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Senior Citizen Accessibility Mode: larger base font scale & tap targets */
+html.senior-mode {
+  font-size: 18px;
+}
+
+html.senior-mode button,
+html.senior-mode input,
+html.senior-mode select,
+html.senior-mode textarea {
+  min-height: 44px;
+}
+
+/* Global keyboard focus-visible accessibility */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="tab"]:focus-visible,
+[role="switch"]:focus-visible,
+[role="radio"]:focus-visible,
+[role="menuitem"]:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+/* High Contrast Accessibility Mode */
+html.high-contrast {
+  filter: contrast(1.18);
+}
+
+html.high-contrast body {
+  --tw-border-opacity: 1;
+}
+
+html.high-contrast a:focus-visible,
+html.high-contrast button:focus-visible,
+html.high-contrast input:focus-visible,
+html.high-contrast select:focus-visible,
+html.high-contrast textarea:focus-visible,
+html.high-contrast [role="tab"]:focus-visible,
+html.high-contrast [role="switch"]:focus-visible,
+html.high-contrast [role="radio"]:focus-visible,
+html.high-contrast [role="menuitem"]:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+/* Reduce Motion Accessibility Mode + OS prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
