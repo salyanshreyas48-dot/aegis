@@ -44,19 +44,19 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
   return (
     <section
       aria-labelledby="not-found-heading"
-      className="max-w-3xl mx-auto py-8 sm:py-12 px-2"
+      className="aegis-fade-in max-w-3xl mx-auto py-8 sm:py-12 px-2"
     >
       <div
-        className={`bg-white dark:bg-slate-900 rounded-3xl border ${
-          isSenior ? 'border-slate-300 dark:border-slate-700' : 'border-slate-200 dark:border-slate-800'
-        } p-8 sm:p-10 shadow-sm text-center space-y-6`}
+        className={`aegis-card ${
+          isSenior ? 'border-slate-300 dark:border-slate-700' : ''
+        } p-6 sm:p-10 text-center space-y-6`}
       >
-        <div className="w-16 h-16 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
-          <ShieldAlert className="w-8 h-8" />
+        <div className="w-14 h-14 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-7 h-7" />
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-bold tracking-wider uppercase text-sky-600 dark:text-sky-400 tabular-nums">
+          <p className="text-xs font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
             Error 404 · Page Not Found
           </p>
           <h1
@@ -65,7 +65,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           >
             We couldn&apos;t find that page
           </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed`}>
+          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed`}>
             The address{' '}
             <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-mono">
               /{attemptedPath.replace(/^\/+/, '')}
@@ -78,7 +78,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           <button
             type="button"
             onClick={onGoDashboard}
-            className={`w-full sm:w-auto ${touchTarget} px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer`}
+            className={`w-full sm:w-auto ${touchTarget} px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer`}
           >
             <Home className="w-4 h-4" />
             <span>Go to Dashboard</span>
@@ -95,7 +95,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
         </div>
 
         <div className="pt-6 border-t border-slate-100 dark:border-slate-800">
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-3">
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-3">
             Or jump straight to a section
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2">

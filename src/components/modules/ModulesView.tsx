@@ -16,14 +16,19 @@ import {
   Check,
   Lock,
   Unlock,
-  RefreshCw,
   Trophy,
   Loader2,
   X,
-  AlertCircle,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db } from '../../config/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
+import {
+  ToastBanner,
+  ErrorStateCard,
+  EmptyStateCard,
+  LoadingCardGridSkeleton,
+  LoadingListSkeleton,
+} from '../common/StateFeedback';
 
 interface ModulesViewProps {
   modules: any[];
@@ -35,7 +40,12 @@ interface ModulesViewProps {
   onSelectModule: (mod: any) => void;
   onBackToModules: () => void;
   onCompleteLesson: (moduleId: string, lessonId: string) => Promise<{ xpEarned: number; isNewLesson: boolean } | void>;
-  onSubmitScenario: (scamType: string, scenarioPrompt: string, userAnswer: string) => Promise<any>;
+  onSubmitScenario: (
+    scamType: string,
+    scenarioPrompt: string,
+    userAnswer: string,
+    scenarioKey?: string
+  ) => Promise<any>;
   userCategory: string;
 }
 
@@ -288,7 +298,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       `You encounter a suspicious situation involving ${selectedModule.title}. Explain step-by-step how you verify and protect yourself.`;
 
     try {
-      const res = await onSubmitScenario(selectedModule.scamType, scenarioPrompt, trimmed);
+      const res = await onSubmitScenario(selectedModule.scamType, scenarioPrompt, trimmed, selectedModule.id);
       setEvaluationResult(res);
       showToast('success', `Module completed! Score ${res.score}/100 (+${res.xpAwarded} XP).`);
     } catch (err: any) {
@@ -302,34 +312,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
   // RENDER TOAST HELPER
   const toastBanner = toast && (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
-        toast.type === 'success'
-          ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-          : toast.type === 'error'
-          ? 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          : 'bg-sky-50 dark:bg-sky-950/90 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
-      }`}
-    >
-      {toast.type === 'success' ? (
-        <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-      ) : toast.type === 'error' ? (
-        <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-      ) : (
-        <Lock className="w-5 h-5 shrink-0 text-sky-600 dark:text-sky-400" />
-      )}
-      <span className="flex-1">{toast.message}</span>
-      <button
-        type="button"
-        onClick={() => setToast(null)}
-        aria-label="Dismiss notification"
-        className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    </div>
+    <ToastBanner
+      type={toast.type}
+      message={toast.message}
+      onDismiss={() => setToast(null)}
+    />
   );
 
   // ==========================
@@ -375,7 +362,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     const isSenior = userCategory === 'senior';
 
     return (
-      <div className="max-w-4xl mx-auto space-y-6 pb-16">
+      <div className="aegis-fade-in max-w-4xl mx-auto space-y-6 pb-16">
         {toastBanner}
 
         <div className="flex items-center justify-between gap-4">
@@ -388,13 +375,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             <span>Back to Modules</span>
           </button>
 
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
             Module {selectedModule.id.replace('mod-', '')} of {modules.length || 15}
           </span>
         </div>
 
         {/* Module Header + Progress Bar */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-5">
+        <section className="aegis-card p-6 sm:p-8 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -453,7 +440,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
           {/* Lesson & Scenario Stepper Rail */}
           {!loadingLessons && !lessonError && lessons.length > 0 && (
-            <nav aria-label="Module steps" className="flex items-center gap-2 overflow-x-auto pt-2 pb-1">
+            <nav aria-label="Module steps" className="aegis-scroll-x flex items-center gap-2 overflow-x-auto pt-2 pb-1">
               {lessons.map((les, idx) => {
                 const done = completedLessons.includes(les.id);
                 const unlocked = isLessonUnlocked(idx);
@@ -529,76 +516,45 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
         {/* Loading Skeleton */}
         {loadingLessons && (
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6 animate-pulse" aria-busy="true" aria-label="Loading lessons">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="h-5 w-32 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-              <div className="h-9 w-40 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-            </div>
-            <div className="h-7 w-2/3 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-            <div className="space-y-2">
-              <div className="h-4 w-full bg-slate-100 dark:bg-slate-800/70 rounded" />
-              <div className="h-4 w-5/6 bg-slate-100 dark:bg-slate-800/70 rounded" />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="h-40 bg-slate-100 dark:bg-slate-800/70 rounded-2xl" />
-              <div className="h-40 bg-slate-100 dark:bg-slate-800/70 rounded-2xl" />
-            </div>
+          <div className="aegis-card p-6 sm:p-8">
+            <LoadingListSkeleton rows={4} label="Loading lessons" />
           </div>
         )}
 
         {/* Error State with Retry */}
         {!loadingLessons && lessonError && (
-          <div
-            role="alert"
-            className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-3xl p-8 text-center space-y-4"
-          >
-            <AlertTriangle className="w-9 h-9 text-rose-500 mx-auto" />
-            <div className="space-y-1">
-              <h2 className="text-base font-bold text-rose-900 dark:text-rose-200">Could not load lessons</h2>
-              <p className="text-sm text-rose-700 dark:text-rose-300 max-w-md mx-auto">{lessonError}</p>
-            </div>
-            <div className="flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={onBackToModules}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40 cursor-pointer"
-              >
-                Back to Modules
-              </button>
-              <button
-                type="button"
-                onClick={() => setReloadNonce((n) => n + 1)}
-                className="min-h-[44px] px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer shadow-sm"
-              >
-                <RefreshCw className="w-4 h-4" />
-                <span>Retry Loading</span>
-              </button>
-            </div>
-          </div>
+          <ErrorStateCard
+            title="Could not load lessons"
+            message={lessonError}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+            retryLabel="Retry Loading"
+            isSenior={isSenior}
+            secondaryAction={{
+              label: 'Back to Modules',
+              onClick: onBackToModules,
+            }}
+          />
         )}
 
         {/* Empty State if Module has 0 lessons */}
         {!loadingLessons && !lessonError && lessons.length === 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-10 text-center space-y-4">
-            <BookOpen className="w-9 h-9 text-slate-400 mx-auto" />
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">No lessons found for this module</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Try reloading from Firestore or return to the modules catalog.
-            </p>
-            <button
-              type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
-              className="min-h-[44px] px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Reload Lessons</span>
-            </button>
-          </div>
+          <EmptyStateCard
+            icon={<BookOpen className="w-6 h-6" />}
+            title="No lessons found for this module"
+            description="Try reloading from Firestore or return to the modules catalog."
+            isSenior={isSenior}
+            actions={[
+              {
+                label: 'Reload Lessons',
+                onClick: () => setReloadNonce((n) => n + 1),
+              },
+            ]}
+          />
         )}
 
         {/* Active Lesson Card */}
         {!loadingLessons && !lessonError && !isScenarioScreen && currentLesson && (
-          <article className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <article className="aegis-card p-6 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
                 <span>Lesson {activeLessonIndex + 1} of {lessons.length}</span>
@@ -761,17 +717,17 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
         {/* Module-End AI Scenario Screen */}
         {!loadingLessons && !lessonError && lessons.length > 0 && isScenarioScreen && (
-          <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <section className="aegis-card p-6 sm:p-8 space-y-6">
             {!allLessonsDone ? (
               <div className="py-8 text-center space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center mx-auto">
                   <Lock className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                     Scenario Locked
                   </h2>
-                  <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                  <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
                     Complete all {lessons.length} lessons in this module to unlock the final AI scenario assessment.
                   </p>
                 </div>
@@ -797,7 +753,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
                         Module-End Scenario Assessment
                       </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
                         Apply what you learned to earn your module completion score and bonus XP
                       </p>
                     </div>
@@ -806,7 +762,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveLessonIndex(Math.max(0, lessons.length - 1))}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Review Lessons</span>
@@ -821,22 +777,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                 </div>
 
                 {scenarioError && (
-                  <div
-                    role="alert"
-                    className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{scenarioError}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleEvaluateScenario}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 shrink-0 cursor-pointer"
-                    >
-                      Retry
-                    </button>
-                  </div>
+                  <ErrorStateCard
+                    compact
+                    message={scenarioError}
+                    onRetry={() => handleEvaluateScenario({ preventDefault: () => {} } as React.FormEvent)}
+                    retrying={evaluating}
+                    isSenior={isSenior}
+                  />
                 )}
 
                 {!evaluationResult ? (
@@ -849,7 +796,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         >
                           Your Response / Action Plan
                         </label>
-                        <span className="text-[11px] text-slate-400 tabular-nums">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                           {scenarioAnswer.trim().length} characters (min 15)
                         </span>
                       </div>
@@ -913,13 +860,13 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       </div>
                       <div className="flex items-center gap-3 tabular-nums">
                         <div className="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
-                          <span className="block text-[10px] font-semibold uppercase text-slate-400">Score</span>
+                          <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Score</span>
                           <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
                             {evaluationResult.score} / 100
                           </span>
                         </div>
-                        <div className="px-4 py-2 rounded-xl bg-sky-600 text-white text-center shadow-sm">
-                          <span className="block text-[10px] font-semibold uppercase text-sky-100">Earned</span>
+                        <div className="px-4 py-2 rounded-xl bg-sky-600 text-white text-center shadow-xs">
+                          <span className="block text-xs font-semibold text-sky-100">Earned</span>
                           <span className="text-lg font-extrabold inline-flex items-center gap-1">
                             <Trophy className="w-4 h-4" />+{evaluationResult.xpAwarded} XP
                           </span>
@@ -971,7 +918,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                               setScenarioAnswer('');
                               onSelectModule(nextModule);
                             }}
-                            className="min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md inline-flex items-center justify-center gap-2 cursor-pointer"
+                            className="min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <span>Next Module</span>
                             <ArrowRight className="w-4 h-4" />
@@ -995,7 +942,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   const completedModulesCount = moduleStates.filter((s) => s.isCompleted).length;
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="aegis-fade-in space-y-6 pb-16">
       {toastBanner}
 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -1003,16 +950,16 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             Learning Modules
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             Master {modules.length || 15} scam defense modules ·{' '}
-            <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+            <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
               {completedModulesCount} / {modules.length || 15} completed
             </span>
           </p>
         </div>
 
         <div className="relative w-full md:w-72">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
             <Search className="w-4 h-4" />
           </div>
           <input
@@ -1021,14 +968,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search modules..."
-            className="w-full min-h-[44px] pl-10 pr-9 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 shadow-sm"
+            className="w-full min-h-[44px] pl-10 pr-10 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 shadow-xs"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Clear search"
-              className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1037,7 +984,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filter modules">
+      <div className="aegis-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filter modules">
         {[
           { id: 'all' as const, label: 'All' },
           { id: 'unlocked' as const, label: 'Unlocked' },
@@ -1053,10 +1000,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setStatusFilter(tab.id)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               {tab.label}
@@ -1067,62 +1014,33 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
       {/* Modules Catalog Loading Skeleton */}
       {modulesLoading && modules.length === 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-busy="true" aria-label="Loading modules">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div
-              key={n}
-              className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 animate-pulse"
-            >
-              <div className="flex justify-between">
-                <div className="h-4 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
-                <div className="h-4 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
-              </div>
-              <div className="h-6 w-3/4 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-10 w-full bg-slate-100 dark:bg-slate-800/60 rounded" />
-              <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full" />
-            </div>
-          ))}
-        </div>
+        <LoadingCardGridSkeleton count={6} columns="3" label="Loading modules" />
       ) : modulesError && modules.length === 0 ? (
         /* Catalog Error State */
-        <div
-          role="alert"
-          className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-3xl p-8 text-center space-y-4"
-        >
-          <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
-          <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">{modulesError}</p>
-          {onRetryModules && (
-            <button
-              type="button"
-              onClick={() => onRetryModules()}
-              className="min-h-[44px] px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Retry Loading Modules</span>
-            </button>
-          )}
-        </div>
+        <ErrorStateCard
+          title="Could not load modules"
+          message={modulesError}
+          onRetry={onRetryModules ? () => onRetryModules() : undefined}
+          retryLabel="Retry Loading Modules"
+          isSenior={userCategory === 'senior'}
+        />
       ) : filteredModuleStates.length === 0 ? (
         /* Empty Search / Filter State */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-10 text-center space-y-4">
-          <Search className="w-8 h-8 text-slate-400 mx-auto" />
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">No matching modules</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Try a different search term or reset your active module filter.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setStatusFilter('all');
-            }}
-            className="min-h-[44px] px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
-          >
-            Reset Filters
-          </button>
-        </div>
+        <EmptyStateCard
+          icon={<Search className="w-6 h-6" />}
+          title="No matching modules"
+          description="Try a different search term or reset your active module filter."
+          isSenior={userCategory === 'senior'}
+          actions={[
+            {
+              label: 'Reset Filters',
+              onClick: () => {
+                setSearchQuery('');
+                setStatusFilter('all');
+              },
+            },
+          ]}
+        />
       ) : (
         /* Module Grid */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1146,10 +1064,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     setScenarioError('');
                     onSelectModule(mod);
                   }}
-                  className={`text-left rounded-3xl border p-6 shadow-sm transition-all flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                  className={`text-left p-6 flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                     isUnlocked
-                      ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:shadow-md hover:border-sky-300 dark:hover:border-sky-800 cursor-pointer'
-                      : 'bg-slate-100/70 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800/80 opacity-80 cursor-not-allowed'
+                      ? 'aegis-card-interactive cursor-pointer'
+                      : 'rounded-[1.25rem] border bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800/80 opacity-85 cursor-not-allowed'
                   }`}
                 >
                   <div>
@@ -1164,12 +1082,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                           Completed
                         </span>
                       ) : !isUnlocked ? (
-                        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 font-semibold">
                           <Lock className="w-3.5 h-3.5" />
                           Locked
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 font-medium tabular-nums">
                           <Unlock className="w-3.5 h-3.5 text-sky-500" />
                           {completedCount} / {totalLessons} lessons
                         </span>
@@ -1179,14 +1097,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
                       {mod.title}
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-5">
                       {mod.description}
                     </p>
                   </div>
 
                   <div className="space-y-4">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
                         <span>Progress</span>
                         <span>{progressPercent}%</span>
                       </div>
@@ -1209,7 +1127,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
                     <div className="flex items-center justify-between text-xs font-semibold pt-3 border-t border-slate-100 dark:border-slate-800">
                       {!isUnlocked ? (
-                        <span className="text-slate-500 dark:text-slate-400 truncate pr-2">{unlockRequirement}</span>
+                        <span className="text-slate-600 dark:text-slate-400 truncate pr-2">{unlockRequirement}</span>
                       ) : (
                         <span className="text-sky-600 dark:text-sky-400">
                           {isCompleted ? 'Review Module' : completedCount > 0 ? 'Resume Module' : 'Start Learning'}
@@ -1218,7 +1136,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       {isUnlocked ? (
                         <ArrowRight className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:translate-x-1 transition-transform shrink-0" />
                       ) : (
-                        <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                        <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                       )}
                     </div>
                   </div>

@@ -1,0 +1,140 @@
+{
+  "evaluateScenario": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "score": 85,
+    "whatTheyDidRight": "[Demo] You recognized the urgency cue and avoided sharing sensitive credentials.",
+    "whatToImprove": "[Demo] Always verify unexpected alerts using an official app or customer helpline.",
+    "feedback": "[Demo Sample] Strong defensive judgment! Sign in with a verified account for personalized Gemini AI scenario feedback.",
+    "xpAwarded": 100
+  },
+  "dailyChallenge": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "scenarioKey": "demo-sample-phishing-sms",
+    "scamType": "phishing",
+    "channel": "SMS",
+    "senderLabel": "DEMO-BANK-ALERT",
+    "title": "[Demo] Sample Urgent Bank Verification SMS",
+    "description": "[Demo Sample] You receive an unexpected text warning that your debit card is suspended.",
+    "messageContent": "BANK ALERT: Unusual login detected. Verify your card PIN within 30 minutes at http://bit.ly/demo-verify-card or your account will be frozen.",
+    "redFlags": [
+      "Shortened unknown bit.ly link",
+      "Artificial 30-minute panic deadline",
+      "Asks to verify a card PIN via an external link"
+    ],
+    "correctAction": "Do not click the link. Open your official banking app directly or call the helpline on the back of your card.",
+    "difficulty": "Beginner",
+    "maxXp": 150
+  },
+  "weeklyChallenge": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "scenarioKey": "demo-sample-weekly-support",
+    "title": "[Demo] Sample Multi-Stage Tech Support Trap",
+    "scamType": "tech_support",
+    "description": "[Demo Sample] A 3-stage sample challenge covering a fake renewal invoice, callback, and remote-access lure.",
+    "topicsCovered": [
+      "Phishing & Fake Email Scams",
+      "Tech Support Scams",
+      "OTP & Bank Fraud"
+    ],
+    "steps": [
+      {
+        "stepNumber": 1,
+        "stageLabel": "Stage 1: Initial Lure",
+        "channel": "Email",
+        "senderLabel": "billing@demo-renewal-help.example",
+        "prompt": "You receive an unexpected renewal invoice with a cancellation phone number. How do you verify it?",
+        "messageContent": "INVOICE #DEMO-401: $399.99 annual plan auto-renewed today. Call 1-800-555-0100 within 2 hours to cancel.",
+        "hint": "Check your bank statement and official account directly rather than calling numbers in the email."
+      },
+      {
+        "stepNumber": 2,
+        "stageLabel": "Stage 2: Escalation",
+        "channel": "Phone Call Transcript",
+        "senderLabel": "Demo Support Agent",
+        "prompt": "The caller asks you to install remote desktop software to process the refund. How should you respond?",
+        "messageContent": "\"Please download AnyDesk and share the 9-digit screen code so I can submit your refund.\"",
+        "hint": "Legitimate support teams never require remote screen control over your personal device."
+      },
+      {
+        "stepNumber": 3,
+        "stageLabel": "Stage 3: Financial Extraction",
+        "channel": "Phone Call + SMS",
+        "senderLabel": "Demo Supervisor",
+        "prompt": "They ask you to read back a 6-digit bank OTP to reverse an over-refund. What is your safe action plan?",
+        "messageContent": "\"We sent too much back—read the 6-digit SMS code right now so we can reverse the extra transfer.\"",
+        "hint": "Hang up immediately, never share OTPs, and contact your bank's official fraud line."
+      }
+    ],
+    "redFlags": [
+      "Lookalike billing sender domain",
+      "Request to install remote desktop software",
+      "Demand for an SMS OTP to cancel or reverse a charge"
+    ],
+    "correctAction": "Verify charges inside your real bank app, never install remote-access tools for callers, and never share OTPs.",
+    "maxXp": 500
+  },
+  "evaluateChallengeDaily": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "score": 86,
+    "xpAwarded": 120,
+    "whatTheyDidRight": "[Demo] You avoided clicking suspicious links and verified independently.",
+    "whatToImprove": "[Demo] Call out lookalike sender labels and artificial urgency deadlines explicitly.",
+    "redFlagsCaught": [
+      "Artificial panic deadline",
+      "Unverified external link"
+    ],
+    "missedRedFlags": [
+      "Spoofed sender label"
+    ],
+    "feedback": "[Demo Sample] Great defense instincts! Sign in with a real account for personalized Gemini AI challenge grading."
+  },
+  "evaluateChallengeWeekly": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "score": 88,
+    "xpAwarded": 420,
+    "whatTheyDidRight": "[Demo] You refused remote device access and protected your banking OTPs.",
+    "whatToImprove": "[Demo] Remember to report phishing domains and call your bank directly from a trusted number.",
+    "redFlagsCaught": [
+      "Remote desktop software request",
+      "SMS OTP extraction attempt"
+    ],
+    "missedRedFlags": [
+      "Lookalike billing sender domain"
+    ],
+    "feedback": "[Demo Sample] Excellent multi-stage defense! Sign in with a real account for live Gemini AI evaluation."
+  },
+  "insights": {
+    "isDemo": true,
+    "mode": "demo",
+    "label": "demo",
+    "insights": [
+      "[Demo Sample] Complete a module scenario and one daily drill each week to build consistent scam-spotting habits.",
+      "[Demo Sample] Always double-check urgency timers, shortened URLs, and requests for OTPs or UPI PINs."
+    ],
+    "strengthsSummary": "[Demo Sample] Steady early progress across core online safety fundamentals.",
+    "focusSummary": "[Demo Sample] Practice verifying unexpected banking, parcel, and KYC alerts via official apps.",
+    "recommendedModule": "Phishing & Fake Email Scams",
+    "recommendedModules": [
+      {
+        "moduleId": "mod-1",
+        "title": "Phishing & Fake Email Scams",
+        "reason": "[Demo Sample] Core foundation for spotting spoofed domains and urgent lures."
+      },
+      {
+        "moduleId": "mod-2",
+        "title": "UPI & Digital Payment Fraud",
+        "reason": "[Demo Sample] Essential practice for QR code and collect-request traps."
+      }
+    ]
+  }
+}

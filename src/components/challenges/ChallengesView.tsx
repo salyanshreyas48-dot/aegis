@@ -13,10 +13,8 @@ import {
   ArrowRight,
   ArrowLeft,
   AlertTriangle,
-  AlertCircle,
   Lock,
   Clock,
-  RefreshCw,
   Loader2,
   Trophy,
   BookOpen,
@@ -24,14 +22,19 @@ import {
   Eye,
   EyeOff,
   History,
-  X,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db } from '../../config/firebase';
 import { collection, query, where, getDocs, getDoc, setDoc, doc, limit } from 'firebase/firestore';
-import { getWeekId } from '../utils/week';
-import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../utils/demoStore';
+import { getWeekId } from '../../utils/week';
+import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../../utils/demoStore';
+import {
+  ToastBanner,
+  ErrorStateCard,
+  EmptyStateCard,
+  LoadingListSkeleton,
+} from '../common/StateFeedback';
 
 interface ChallengeEvaluation {
   score: number;
@@ -114,6 +117,7 @@ interface ChallengesViewProps {
   }) => Promise<WeeklyChallengeScenario>;
   onEvaluateChallenge: (payload: {
     challengeType: 'daily' | 'weekly';
+    scenarioKey?: string;
     scenarioTitle: string;
     scamType: string;
     scenarioPrompt: string;
@@ -457,6 +461,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
     try {
       const evaluation = await onEvaluateChallenge({
         challengeType: 'daily',
+        scenarioKey: dailyScenario.scenarioKey,
         scenarioTitle: dailyScenario.title,
         scamType: dailyScenario.scamType,
         scenarioPrompt: `${dailyScenario.description} Message: ${dailyScenario.messageContent}`,
@@ -570,6 +575,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
 
       const evaluation = await onEvaluateChallenge({
         challengeType: 'weekly',
+        scenarioKey: weeklyScenario.scenarioKey,
         scenarioTitle: weeklyScenario.title,
         scamType: weeklyScenario.scamType,
         scenarioPrompt: combinedPrompt,
@@ -801,51 +807,30 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16">
+    <div className="aegis-fade-in max-w-5xl mx-auto space-y-6 pb-16">
       {/* Toast Notification */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : toast.type === 'error'
-              ? 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-              : 'bg-sky-50 dark:bg-sky-950/90 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-          )}
-          <span className="flex-1">{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss notification"
-            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <ToastBanner
+          type={toast.type}
+          message={toast.message}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       {/* Header + Segmented View Tabs */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
             <span>{isSenior ? 'Senior Citizen Track' : 'Student Track'}</span>
             <span aria-hidden="true">·</span>
             <span>Week {currentWeekId}</span>
             <span aria-hidden="true">·</span>
             <span>{challengeRecords.length} unique challenges completed</span>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             Daily &amp; Weekly Challenges
           </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-500 dark:text-slate-400`}>
+          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
             Practice live AI scam defense scenarios tailored to your progress with zero repeated situations.
           </p>
         </div>
@@ -888,54 +873,31 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
 
       {/* Firestore Load Error Banner with Retry */}
       {loadError && (
-        <div
-          role="alert"
-          className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
-        >
-          <div className="flex items-center gap-2.5">
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-            <span>{loadError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={loadChallengesData}
-            className={`${touchButtonHeight} px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0`}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
+        <ErrorStateCard
+          compact
+          message={loadError}
+          onRetry={loadChallengesData}
+          retrying={loadingState}
+          isSenior={isSenior}
+        />
       )}
 
       {/* Loading Skeleton */}
       {loadingState ? (
-        <div className="space-y-6" aria-busy="true" aria-label="Loading challenges">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-4 animate-pulse"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-200 dark:bg-slate-800" />
-                  <div className="space-y-2">
-                    <div className="h-3 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
-                    <div className="h-6 w-56 bg-slate-200 dark:bg-slate-800 rounded" />
-                  </div>
-                </div>
-                <div className="h-5 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
-              </div>
-              <div className="h-4 w-3/4 bg-slate-100 dark:bg-slate-800/70 rounded" />
-              <div className="h-11 w-48 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-            </div>
-          ))}
+        <div className="space-y-6">
+          <div className="aegis-card p-6 sm:p-8">
+            <LoadingListSkeleton rows={3} label="Loading daily challenge" />
+          </div>
+          <div className="aegis-card p-6 sm:p-8">
+            <LoadingListSkeleton rows={3} label="Loading weekly challenge" />
+          </div>
         </div>
       ) : activeTab === 'active' ? (
         <div className="space-y-6">
           {/* ==========================================
               1. DAILY CHALLENGE CARD
              ========================================== */}
-          <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <section className="aegis-card p-6 sm:p-8 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -965,7 +927,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       )}
                     </span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
-                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">Up to 150 XP</span>
+                    <span className="text-slate-600 dark:text-slate-400 tabular-nums">Up to 150 XP</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                     {todayCompletedRecord?.title || dailyScenario?.title || 'Daily Scam Defense Drill'}
@@ -993,35 +955,23 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 </p>
 
                 {dailyGenError && (
-                  <div
-                    role="alert"
-                    className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{dailyGenError}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleGenerateDaily}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
-                    >
-                      Retry
-                    </button>
-                  </div>
+                  <ErrorStateCard
+                    compact
+                    message={dailyGenError}
+                    onRetry={handleGenerateDaily}
+                    retrying={generatingDaily}
+                    isSenior={isSenior}
+                  />
                 )}
 
                 {generatingDaily ? (
-                  <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3 animate-pulse" aria-busy="true">
-                    <div className="h-4 w-48 bg-slate-200 dark:bg-slate-700 rounded" />
-                    <div className="h-16 w-full bg-slate-200 dark:bg-slate-700 rounded-xl" />
-                  </div>
+                  <LoadingListSkeleton rows={2} label="Generating daily challenge" />
                 ) : (
                   <button
                     type="button"
                     disabled={generatingDaily}
                     onClick={handleGenerateDaily}
-                    className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-2xl shadow-sm transition-colors inline-flex items-center gap-2 cursor-pointer`}
+                    className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer`}
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>Start Today&apos;s Challenge</span>
@@ -1076,22 +1026,13 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 )}
 
                 {dailySubmitError && (
-                  <div
-                    role="alert"
-                    className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{dailySubmitError}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleSubmitDaily(e as any)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
-                    >
-                      Retry
-                    </button>
-                  </div>
+                  <ErrorStateCard
+                    compact
+                    message={dailySubmitError}
+                    onRetry={() => handleSubmitDaily({ preventDefault: () => {} } as React.FormEvent)}
+                    retrying={submittingDaily}
+                    isSenior={isSenior}
+                  />
                 )}
 
                 <form onSubmit={handleSubmitDaily} className="space-y-4" noValidate>
@@ -1103,7 +1044,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       >
                         How do you spot the scam and protect yourself?
                       </label>
-                      <span className="text-xs text-slate-400 tabular-nums">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {dailyAnswer.trim().length} chars (min 15)
                       </span>
                     </div>
@@ -1136,7 +1077,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     <button
                       type="submit"
                       disabled={submittingDaily}
-                      className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-2xl shadow-sm transition-colors inline-flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
+                      className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
                     >
                       {submittingDaily ? (
                         <>
@@ -1159,7 +1100,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           {/* ==========================================
               2. WEEKEND GRAND CHALLENGE CARD
              ========================================== */}
-          <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <section className="aegis-card p-6 sm:p-8 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3.5">
                 <div
@@ -1284,29 +1225,20 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 </p>
 
                 {weeklyGenError && (
-                  <div
-                    role="alert"
-                    className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{weeklyGenError}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleGenerateWeekly}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
-                    >
-                      Retry
-                    </button>
-                  </div>
+                  <ErrorStateCard
+                    compact
+                    message={weeklyGenError}
+                    onRetry={handleGenerateWeekly}
+                    retrying={generatingWeekly}
+                    isSenior={isSenior}
+                  />
                 )}
 
                 <button
                   type="button"
                   disabled={generatingWeekly}
                   onClick={handleGenerateWeekly}
-                  className={`${touchButtonHeight} py-3 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm rounded-2xl shadow-sm transition-colors inline-flex items-center gap-2 cursor-pointer`}
+                  className={`${touchButtonHeight} py-3 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer`}
                 >
                   {generatingWeekly ? (
                     <>
@@ -1409,7 +1341,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                               >
                                 {step.prompt}
                               </label>
-                              <span className="text-xs text-slate-400 tabular-nums shrink-0 ml-2">
+                              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0 ml-2">
                                 {currentVal.trim().length} chars (min 15)
                               </span>
                             </div>
@@ -1440,22 +1372,13 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           </div>
 
                           {weeklySubmitError && (
-                            <div
-                              role="alert"
-                              className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-                            >
-                              <div className="flex items-center gap-2">
-                                <AlertCircle className="w-4 h-4 shrink-0" />
-                                <span>{weeklySubmitError}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => handleSubmitWeekly(e as any)}
-                                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
-                              >
-                                Retry
-                              </button>
-                            </div>
+                            <ErrorStateCard
+                              compact
+                              message={weeklySubmitError}
+                              onRetry={() => handleSubmitWeekly({ preventDefault: () => {} } as React.FormEvent)}
+                              retrying={submittingWeekly}
+                              isSenior={isSenior}
+                            />
                           )}
 
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
@@ -1539,24 +1462,18 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           </div>
 
           {filteredHistory.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-4">
-              <History className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="space-y-1">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                  No completed challenges yet
-                </h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                  Complete today&apos;s Daily Challenge or a Weekend Challenge to build your defense history here.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('active')}
-                className={`${touchButtonHeight} px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer`}
-              >
-                Go to Active Challenges
-              </button>
-            </div>
+            <EmptyStateCard
+              icon={<History className="w-6 h-6" />}
+              title="No completed challenges yet"
+              description="Complete today's Daily Challenge or a Weekend Challenge to build your defense history here."
+              isSenior={isSenior}
+              actions={[
+                {
+                  label: 'Go to Active Challenges',
+                  onClick: () => setActiveTab('active'),
+                },
+              ]}
+            />
           ) : (
             <div className="space-y-4">
               {filteredHistory.map((item) => {
@@ -1565,7 +1482,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 return (
                   <article
                     key={item.id}
-                    className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4"
+                    className="aegis-card p-5 sm:p-6 space-y-4"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1 min-w-0">

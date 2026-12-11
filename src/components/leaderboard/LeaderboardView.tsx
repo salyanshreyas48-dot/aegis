@@ -9,24 +9,27 @@ import {
   Flame,
   Crown,
   RefreshCw,
-  AlertCircle,
   BookOpen,
   Award,
-  CheckCircle2,
   Clock,
   Sparkles,
   Users,
-  X,
 } from 'lucide-react';
-import { auth, db, OperationType } from '../firebase';
+import { auth, db, OperationType } from '../../config/firebase';
 import { collection, query, where, limit, getDocs } from 'firebase/firestore';
 import {
   getWeekId,
   getPreviousWeekId,
   getWeekDateRange,
   getTimeUntilMondayReset,
-} from '../utils/week';
-import { UserProfileData } from './ProfileView';
+} from '../../utils/week';
+import type { UserProfileData } from '../../types/user';
+import {
+  ToastBanner,
+  ErrorStateCard,
+  EmptyStateCard,
+  LoadingListSkeleton,
+} from '../common/StateFeedback';
 
 interface WeeklyStatEntry {
   id: string;
@@ -297,39 +300,20 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const myAvatar = userProfile?.avatarUrl || '';
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16">
+    <div className="aegis-fade-in max-w-5xl mx-auto space-y-6 pb-16">
       {/* Toast Notification */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-          )}
-          <span className="flex-1">{toast.text}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss notification"
-            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <ToastBanner
+          type={toast.type}
+          message={toast.text}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       {/* Header & Filter Controls */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
             <span className="font-semibold text-sky-600 dark:text-sky-400">Week {currentWeekId}</span>
             <span aria-hidden="true">·</span>
             <span>{weekDateRange} (Mon–Sun)</span>
@@ -342,7 +326,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             Weekly Leaderboard
           </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-500 dark:text-slate-400`}>
+          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
             Top 10 defenders ranked by weekly XP, average score, lessons completed, and active streak.
           </p>
         </div>
@@ -394,31 +378,19 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
       {/* Error State Banner with Retry */}
       {error && (
-        <div
-          role="alert"
-          className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-center gap-3 text-rose-700 dark:text-rose-300 text-sm">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => loadLeaderboard(true)}
-            className={`${touchTarget} px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5 self-start sm:self-center`}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
+        <ErrorStateCard
+          compact
+          message={error}
+          onRetry={() => loadLeaderboard(true)}
+          retrying={refreshing || loading}
+          isSenior={isSenior}
+        />
       )}
 
       {/* User's Own Rank Summary */}
       <section
         aria-label="Your weekly rank summary"
-        className={`bg-white dark:bg-slate-900 rounded-3xl border ${
-          isSenior ? 'border-slate-300 dark:border-slate-700' : 'border-slate-200 dark:border-slate-800'
-        } p-6 shadow-sm`}
+        className="aegis-card p-6"
       >
         {loading ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-pulse" aria-busy="true">
@@ -491,8 +463,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                 </span>
               </div>
               <div>
-                <span className="block text-xs text-slate-500 dark:text-slate-400">Streak</span>
-                <span className="text-lg font-extrabold text-amber-500 inline-flex items-center gap-1">
+                <span className="block text-xs text-slate-600 dark:text-slate-400">Streak</span>
+                <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
                   <Flame className="w-4 h-4 fill-amber-500" />
                   <span>{myEntry ? myEntry.streak : userStats.streak}d</span>
                 </span>
@@ -505,9 +477,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       {/* Last Week's Winners */}
       <section
         aria-label="Last week's winners"
-        className={`bg-white dark:bg-slate-900 rounded-3xl border ${
-          isSenior ? 'border-slate-300 dark:border-slate-700' : 'border-slate-200 dark:border-slate-800'
-        } p-6 shadow-sm space-y-4`}
+        className="aegis-card p-6 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -516,7 +486,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               Last Week&apos;s Winners ({prevWeekId})
             </h2>
           </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-slate-600 dark:text-slate-400">
             Top 3 · {filter === 'all' ? 'All Tracks' : filter === 'student' ? 'Students' : 'Seniors'}
           </span>
         </div>
@@ -524,12 +494,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-pulse" aria-busy="true">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+              <div key={i} className="h-24 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
             ))}
           </div>
         ) : previousWinners.length === 0 ? (
-          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-500 dark:text-slate-400`}>
+          <div className="aegis-panel-muted p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
               No completed standings were recorded for {prevWeekId}
               {filter !== 'all' ? ` in the ${filter === 'student' ? 'Students' : 'Seniors'} track` : ''}. Earn XP this week to claim next week&apos;s podium!
             </p>
@@ -537,7 +507,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('challenges')}
-                className={`${touchTarget} px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer whitespace-nowrap`}
+                className={`${touchTarget} px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer whitespace-nowrap transition-colors`}
               >
                 Try Today&apos;s Challenge
               </button>
@@ -549,15 +519,15 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               const rankLabel = idx === 0 ? '1st Place' : idx === 1 ? '2nd Place' : '3rd Place';
               const medalBadge =
                 idx === 0
-                  ? 'bg-amber-500 text-white'
+                  ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
                   : idx === 1
-                  ? 'bg-slate-300 text-slate-900'
-                  : 'bg-amber-700 text-white';
+                  ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600'
+                  : 'bg-orange-100 dark:bg-orange-950/60 text-orange-900 dark:text-orange-200 border border-orange-300 dark:border-orange-800';
 
               return (
                 <div
                   key={winner.id}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3"
+                  className="aegis-panel-muted p-4 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -569,9 +539,13 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       <div className="text-xs text-amber-600 dark:text-amber-400 font-semibold">
                         {rankLabel} · {winner.category === 'senior' ? 'Senior' : 'Student'}
                       </div>
-                      <div className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.(`profile/${winner.userId}`)}
+                        className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer block max-w-full"
+                      >
                         {winner.displayName}
-                      </div>
+                      </button>
                       <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {winner.lessons} lessons · {winner.avgScore}% avg · {winner.streak}d
                       </div>
@@ -592,9 +566,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       {/* Top 10 Standings */}
       <section
         aria-label="Top 10 weekly standings"
-        className={`bg-white dark:bg-slate-900 rounded-3xl border ${
-          isSenior ? 'border-slate-300 dark:border-slate-700' : 'border-slate-200 dark:border-slate-800'
-        } shadow-sm overflow-hidden`}
+        className="aegis-card overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -612,51 +584,35 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         </div>
 
         {loading ? (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 animate-pulse" aria-busy="true">
-            {[1, 2, 3, 4, 5].map((row) => (
-              <div key={row} className="px-6 py-4 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800" />
-                  <div className="space-y-2">
-                    <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
-                    <div className="h-3 w-48 bg-slate-100 dark:bg-slate-800/70 rounded" />
-                  </div>
-                </div>
-                <div className="h-5 w-16 bg-slate-200 dark:bg-slate-800 rounded" />
-              </div>
-            ))}
+          <div className="p-4 sm:p-6">
+            <LoadingListSkeleton rows={5} label="Loading top 10 standings" />
           </div>
         ) : top10.length === 0 ? (
-          <div className="p-10 sm:p-12 text-center space-y-4">
-            <Award className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                No rankings yet for Week {currentWeekId}
-              </h3>
-              <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-500 dark:text-slate-400 max-w-md mx-auto`}>
-                Complete a learning module, scenario assessment, or daily challenge to earn weekly XP and claim #1.
-              </p>
-            </div>
-            {onNavigate && (
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('modules')}
-                  className={`${touchTarget} inline-flex items-center gap-2 px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shadow-sm`}
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Start Modules</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('challenges')}
-                  className={`${touchTarget} inline-flex items-center gap-2 px-5 py-2.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl transition-colors cursor-pointer`}
-                >
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>Open Challenges</span>
-                </button>
-              </div>
-            )}
+          <div className="p-6">
+            <EmptyStateCard
+              icon={<Award className="w-6 h-6" />}
+              title={`No rankings yet for Week ${currentWeekId}`}
+              description="Complete a learning module, scenario assessment, or daily challenge to earn weekly XP and claim #1."
+              isSenior={isSenior}
+              actions={
+                onNavigate
+                  ? [
+                      {
+                        label: 'Start Modules',
+                        variant: 'primary',
+                        icon: <BookOpen className="w-4 h-4" />,
+                        onClick: () => onNavigate('modules'),
+                      },
+                      {
+                        label: 'Open Challenges',
+                        variant: 'secondary',
+                        icon: <Sparkles className="w-4 h-4 text-amber-500" />,
+                        onClick: () => onNavigate('challenges'),
+                      },
+                    ]
+                  : []
+              }
+            />
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -666,46 +622,52 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               return (
                 <div
                   key={entry.id}
-                  className={`flex items-center justify-between gap-4 px-5 sm:px-6 py-4 transition-colors ${
+                  className={`flex items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-4 transition-colors ${
                     isMe
                       ? 'bg-sky-50/80 dark:bg-sky-950/35'
                       : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
                   }`}
                 >
-                  <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                     <div
                       className={`w-9 h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums ${
                         rank === 1
-                          ? 'bg-amber-500 text-white shadow-sm'
+                          ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
                           : rank === 2
-                          ? 'bg-slate-300 text-slate-900'
+                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-600'
                           : rank === 3
-                          ? 'bg-amber-700 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          ? 'bg-orange-100 dark:bg-orange-950/60 text-orange-900 dark:text-orange-200 border border-orange-300 dark:border-orange-800'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       {rank}
                     </div>
 
-                    <div
-                      aria-hidden="true"
-                      className="hidden sm:flex w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs items-center justify-center shrink-0"
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.(`profile/${entry.userId}`)}
+                      aria-label={`View ${entry.displayName}'s profile`}
+                      className="hidden sm:flex w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs items-center justify-center shrink-0 hover:ring-2 hover:ring-sky-500 transition-colors cursor-pointer"
                     >
                       {getInitials(entry.displayName)}
-                    </div>
+                    </button>
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate?.(`profile/${entry.userId}`)}
+                          className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer transition-colors`}
+                        >
                           {entry.displayName}
-                        </h3>
+                        </button>
                         {isMe && (
                           <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0">
                             (You)
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums truncate">
                         {entry.category === 'senior' ? 'Senior Citizen' : 'Student'} · {entry.lessons}{' '}
                         {entry.lessons === 1 ? 'lesson' : 'lessons'} ·{' '}
                         {entry.avgScore > 0 ? `${entry.avgScore}% avg score` : 'No scores yet'}
@@ -714,11 +676,11 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-4 sm:gap-6 shrink-0 tabular-nums">
-                    <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-500">
+                    <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                       <Flame className="w-4 h-4 fill-amber-500" />
                       <span>{entry.streak}d</span>
                     </div>
-                    <div className="text-right min-w-[76px]">
+                    <div className="text-right min-w-[72px]">
                       <span className={`font-extrabold text-sky-600 dark:text-sky-400 ${isSenior ? 'text-base' : 'text-sm'}`}>
                         {entry.points} XP
                       </span>
@@ -730,21 +692,25 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
 
             {/* Pinned User Row if Ranked Outside Top 10 */}
             {myEntry && myRank && myRank > 10 && (
-              <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-sky-50/80 dark:bg-sky-950/35 border-t-2 border-sky-200 dark:border-sky-900">
-                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="flex items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-4 bg-sky-50/80 dark:bg-sky-950/35 border-t-2 border-sky-200 dark:border-sky-900">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                   <div className="w-9 h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums bg-sky-600 text-white">
                     {myRank}
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.(`profile/${myEntry.userId}`)}
+                        className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer transition-colors`}
+                      >
                         {myEntry.displayName}
-                      </h3>
+                      </button>
                       <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0">
                         (Your Rank)
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums truncate">
                       {myEntry.category === 'senior' ? 'Senior Citizen' : 'Student'} · {myEntry.lessons}{' '}
                       {myEntry.lessons === 1 ? 'lesson' : 'lessons'} ·{' '}
                       {myEntry.avgScore > 0 ? `${myEntry.avgScore}% avg score` : 'No scores yet'}
@@ -752,11 +718,11 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-4 sm:gap-6 shrink-0 tabular-nums">
-                  <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-500">
+                  <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                     <Flame className="w-4 h-4 fill-amber-500" />
                     <span>{myEntry.streak}d</span>
                   </div>
-                  <div className="text-right min-w-[76px]">
+                  <div className="text-right min-w-[72px]">
                     <span className={`font-extrabold text-sky-600 dark:text-sky-400 ${isSenior ? 'text-base' : 'text-sm'}`}>
                       {myEntry.points} XP
                     </span>

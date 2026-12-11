@@ -11,7 +11,6 @@ import {
   Bell,
   ShieldCheck,
   Database,
-  CheckCircle2,
   AlertTriangle,
   AlertCircle,
   Save,
@@ -37,50 +36,16 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  Globe,
 } from 'lucide-react';
-import { auth, db } from '../firebase';
+import { auth, db } from '../../config/firebase';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
-import { isRealFirebaseUser, readDemoSandbox } from '../utils/demoStore';
+import { isRealFirebaseUser, readDemoSandbox } from '../../utils/demoStore';
+import type { NotificationSettings, AppearanceSettings, UserProfileData } from '../../types/user';
+import { ToastBanner, ErrorStateCard } from '../common/StateFeedback';
 
-export interface NotificationSettings {
-  dailyChallenge: boolean;
-  weeklyChallenge: boolean;
-  leaderboardUpdates: boolean;
-}
-
-export interface AppearanceSettings {
-  theme: 'light' | 'dark' | 'system';
-  fontSize: number;
-  highContrast: boolean;
-  reduceMotion: boolean;
-}
-
-export interface UserProfileData {
-  uid: string;
-  email: string;
-  displayName: string;
-  avatarUrl: string;
-  category: 'student' | 'senior';
-  xp: number;
-  streak: number;
-  longestStreak: number;
-  bio: string;
-  ageGroup: string;
-  language: string;
-  country: string;
-  timezone: string;
-  theme: 'light' | 'dark' | 'system';
-  fontSize: number;
-  highContrast: boolean;
-  reduceMotion: boolean;
-  dailyGoal: number;
-  preferredDifficulty: 'beginner' | 'intermediate' | 'adaptive';
-  studyReminders: boolean;
-  notifications: NotificationSettings;
-  createdAt: string;
-  lastActiveDate: string;
-}
+export type { NotificationSettings, AppearanceSettings, UserProfileData };
 
 interface ProfileViewProps {
   user: any;
@@ -301,7 +266,7 @@ interface SwitchRowProps {
 const SwitchRow: React.FC<SwitchRowProps> = ({ id, title, description, checked, onChange, icon }) => (
   <div className="flex items-center justify-between gap-4 py-4 border-b border-slate-100 dark:border-slate-800 last:border-b-0">
     <div className="flex items-start gap-3 min-w-0">
-      {icon && <div className="mt-0.5 text-slate-400 shrink-0">{icon}</div>}
+      {icon && <div className="mt-0.5 text-slate-500 dark:text-slate-400 shrink-0">{icon}</div>}
       <div className="min-w-0">
         <label htmlFor={id} className="block text-sm font-semibold text-slate-900 dark:text-slate-100 cursor-pointer">
           {title}
@@ -366,6 +331,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     userProfile.preferredDifficulty ?? 'adaptive'
   );
   const [studyReminders, setStudyReminders] = useState<boolean>(userProfile.studyReminders ?? true);
+  const [isPublic, setIsPublic] = useState<boolean>(userProfile.isPublic ?? false);
 
   const [notifications, setNotifications] = useState<NotificationSettings>(
     userProfile.notifications ?? {
@@ -410,6 +376,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setDailyGoal(userProfile.dailyGoal ?? 2);
     setPreferredDifficulty(userProfile.preferredDifficulty ?? 'adaptive');
     setStudyReminders(userProfile.studyReminders ?? true);
+    setIsPublic(userProfile.isPublic ?? false);
     setNotifications(
       userProfile.notifications ?? {
         dailyChallenge: true,
@@ -450,6 +417,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       dailyGoal !== (userProfile.dailyGoal ?? 2) ||
       preferredDifficulty !== (userProfile.preferredDifficulty ?? 'adaptive') ||
       studyReminders !== (userProfile.studyReminders ?? true) ||
+      isPublic !== (userProfile.isPublic ?? false) ||
       notifications.dailyChallenge !== (userProfile.notifications?.dailyChallenge ?? true) ||
       notifications.weeklyChallenge !== (userProfile.notifications?.weeklyChallenge ?? true) ||
       notifications.leaderboardUpdates !== (userProfile.notifications?.leaderboardUpdates ?? true)
@@ -465,6 +433,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     dailyGoal,
     preferredDifficulty,
     studyReminders,
+    isPublic,
     notifications,
     userProfile,
   ]);
@@ -513,6 +482,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -636,6 +606,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         dailyGoal,
         preferredDifficulty,
         studyReminders,
+        isPublic,
         notifications,
         notificationPreferences: notifications.dailyChallenge,
       });
@@ -659,6 +630,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setDailyGoal(userProfile.dailyGoal ?? 2);
     setPreferredDifficulty(userProfile.preferredDifficulty ?? 'adaptive');
     setStudyReminders(userProfile.studyReminders ?? true);
+    setIsPublic(userProfile.isPublic ?? false);
     setNotifications(
       userProfile.notifications ?? {
         dailyChallenge: true,
@@ -896,18 +868,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const formatActionError = (err: any, fallbackMessage: string) => {
+    const raw = err?.message;
+    if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed?.error) return String(parsed.error);
+      } catch {
+        // ignore JSON parse errors
+      }
+    }
+    return raw || fallbackMessage;
+  };
+
   // Data: Confirm Reset Progress
   const handleConfirmResetProgress = async () => {
-    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
+    setResetError(null);
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET') {
+      setResetError('Please type RESET to confirm resetting your progress.');
+      return;
+    }
     setResetting(true);
     try {
       await onResetProgress();
       setShowResetModal(false);
       setResetConfirmText('');
+      setResetError(null);
       showToast('success', 'Your learning progress, XP, and streak have been reset.');
     } catch (err: any) {
       console.error('Reset progress error:', err);
-      showToast('error', err?.message || 'Could not reset progress.');
+      const message = formatActionError(err, 'Could not reset progress. Please try again.');
+      setResetError(message);
+      showToast('error', message);
     } finally {
       setResetting(false);
     }
@@ -943,7 +935,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       } else if (code === 'auth/popup-closed-by-user') {
         setDeleteError('Google re-authentication popup was closed before completing.');
       } else {
-        setDeleteError(err?.message || 'Unable to delete account. Please try again.');
+        setDeleteError(formatActionError(err, 'Unable to delete account. Please try again.'));
       }
       setDeleting(false);
     }
@@ -957,39 +949,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [timezone]);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-20">
+    <div className="aegis-fade-in max-w-5xl mx-auto space-y-6 pb-20">
       {/* Toast Notification */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg flex items-center gap-3 text-sm font-medium transition-all ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-          )}
-          <span className="flex-1">{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss notification"
-            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <ToastBanner
+          type={toast.type}
+          message={toast.message}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       {/* Profile Header */}
-      <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
+      <section className="aegis-card p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-5 min-w-0">
             <AvatarDisplay
               avatarUrl={avatarUrl}
               displayName={displayName}
@@ -997,16 +970,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               textSizeClass="text-3xl"
             />
             <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 truncate">
                   {displayName || 'Defender'}
                 </h1>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                  {userStats.category === 'senior' ? 'Senior Citizen' : 'Student'}
-                </span>
               </div>
-              <p className="text-sm text-slate-500 dark:text-slate-400 truncate">
-                {userProfile.email || user?.email || 'Guest Explorer'}
+              <p className="text-sm text-slate-600 dark:text-slate-400 truncate">
+                <span>{userStats.category === 'senior' ? 'Senior Citizen Track' : 'Student Track'}</span>
+                <span aria-hidden="true" className="mx-1.5 text-slate-400">·</span>
+                <span>{userProfile.email || user?.email || 'Guest Explorer'}</span>
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
                 <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-400">
@@ -1027,11 +999,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 self-start sm:self-center">
+          <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('account')}
-              className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
             >
               Edit Profile
             </button>
@@ -1041,8 +1013,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Stats Section */}
       <section aria-label="Defender Statistics" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Total XP</span>
             <Trophy className="w-4 h-4 text-sky-500" />
           </div>
@@ -1051,28 +1023,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Current Streak</span>
             <Flame className="w-4 h-4 text-amber-500 fill-amber-500" />
           </div>
           <p className="mt-2 text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-            {userStats.streak} <span className="text-xs font-medium text-slate-400">days</span>
+            {userStats.streak} <span className="text-xs font-medium text-slate-500 dark:text-slate-400">days</span>
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Longest Streak</span>
             <Sparkles className="w-4 h-4 text-amber-500" />
           </div>
           <p className="mt-2 text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-            {longestStreak} <span className="text-xs font-medium text-slate-400">days</span>
+            {longestStreak} <span className="text-xs font-medium text-slate-500 dark:text-slate-400">days</span>
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Badges Earned</span>
             <Award className="w-4 h-4 text-emerald-500" />
           </div>
@@ -1081,21 +1053,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Modules Done</span>
-            <Layers className="w-4 h-4 text-sky-600" />
+            <Layers className="w-4 h-4 text-sky-600 dark:text-sky-400" />
           </div>
           <p className="mt-2 text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
             {completedModules}
-            <span className="text-xs font-medium text-slate-400"> / {modulesCount || 15}</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400"> / {modulesCount || 15}</span>
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="aegis-card p-4">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>Joined</span>
-            <Calendar className="w-4 h-4 text-slate-400" />
+            <Calendar className="w-4 h-4 text-slate-500 dark:text-slate-400" />
           </div>
           <p className="mt-2 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
             {formattedJoinDate}
@@ -1108,9 +1080,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div
           role="region"
           aria-live="polite"
-          className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="aegis-fade-in bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-200 text-sm font-medium">
+          <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200 text-sm font-medium">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>You have unsaved profile changes. Save your updates before leaving.</span>
           </div>
@@ -1118,7 +1090,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <button
               type="button"
               onClick={handleDiscardChanges}
-              className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
             >
               Discard
             </button>
@@ -1126,7 +1098,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               onClick={() => handleSaveProfile()}
               disabled={saving}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-60 flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-60 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{saving ? 'Saving...' : 'Save Changes'}</span>
@@ -1136,8 +1108,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       )}
 
       {/* Accessible Settings Tabs */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 overflow-x-auto">
+      <div className="aegis-card overflow-hidden">
+        <div className="aegis-scroll-x border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 overflow-x-auto">
           <div role="tablist" aria-label="Profile Settings Tabs" className="flex items-center gap-1 min-w-max">
             {TABS.map((tab, idx) => {
               const Icon = tab.icon;
@@ -1212,7 +1184,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white inline-flex items-center gap-2 cursor-pointer"
+                        className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white inline-flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>Upload &amp; Crop Photo</span>
@@ -1222,7 +1194,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setAvatarUrl('')}
-                          className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Remove Avatar</span>
@@ -1246,7 +1218,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           type="button"
                           onClick={() => setAvatarUrl(preset.id)}
                           aria-pressed={active}
-                          className={`group flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all cursor-pointer ${
+                          className={`group flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-colors cursor-pointer ${
                             active
                               ? 'border-sky-600 bg-sky-50/70 dark:bg-sky-950/40 ring-2 ring-sky-500/40'
                               : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -1255,7 +1227,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <div className={`w-11 h-11 rounded-xl ${preset.bgClass} flex items-center justify-center shadow-sm`}>
                             {preset.renderSvg()}
                           </div>
-                          <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate max-w-full">
+                          <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate max-w-full">
                             {preset.label}
                           </span>
                         </button>
@@ -1295,10 +1267,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                       aria-invalid={Boolean(fieldErrors.displayName)}
                       aria-describedby={fieldErrors.displayName ? 'err-display-name' : undefined}
-                      className={`w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 ${
+                      className={`aegis-input w-full px-4 py-2.5 text-sm ${
                         fieldErrors.displayName
                           ? 'border-rose-400 dark:border-rose-600'
-                          : 'border-slate-200 dark:border-slate-700'
+                          : ''
                       }`}
                     />
                     {fieldErrors.displayName && (
@@ -1321,7 +1293,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       value={userProfile.email || user?.email || 'Not linked (Demo Guest)'}
                       readOnly
                       disabled
-                      className="w-full px-4 py-2.5 text-sm bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                      className="w-full min-h-[44px] px-4 py-2.5 text-sm bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-500 dark:text-slate-400 cursor-not-allowed"
                     />
                   </div>
 
@@ -1336,7 +1308,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       id="account-age-group"
                       value={ageGroup}
                       onChange={(e) => setAgeGroup(e.target.value)}
-                      className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                      className="aegis-input w-full px-4 py-2.5 text-sm"
                     >
                       {AGE_GROUPS.map((group) => (
                         <option key={group} value={group}>
@@ -1357,7 +1329,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       id="account-language"
                       value={language}
                       onChange={(e) => setLanguage(e.target.value)}
-                      className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                      className="aegis-input w-full px-4 py-2.5 text-sm"
                     >
                       {LANGUAGES.map((lang) => (
                         <option key={lang} value={lang}>
@@ -1378,7 +1350,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       id="account-country"
                       value={country}
                       onChange={(e) => setCountry(e.target.value)}
-                      className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                      className="aegis-input w-full px-4 py-2.5 text-sm"
                     >
                       {COUNTRIES.map((c) => (
                         <option key={c} value={c}>
@@ -1402,9 +1374,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
                           if (localTz) setTimezone(localTz);
                         }}
-                        className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Compass className="w-3 h-3" />
+                        <Compass className="w-3.5 h-3.5" />
                         Detect local
                       </button>
                     </div>
@@ -1412,7 +1384,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       id="account-timezone"
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
-                      className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                      className="aegis-input w-full px-4 py-2.5 text-sm"
                     >
                       {timezoneOptions.map((tz) => (
                         <option key={tz} value={tz}>
@@ -1434,7 +1406,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     >
                       Bio / Defender Motto
                     </label>
-                    <span className="text-[11px] text-slate-400 tabular-nums">{bio.length} / 300</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{bio.length} / 300</span>
                   </div>
                   <textarea
                     id="account-bio"
@@ -1446,10 +1418,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       if (fieldErrors.bio) setFieldErrors((prev) => ({ ...prev, bio: '' }));
                     }}
                     placeholder="Share what motivates you to stay safe online..."
-                    className={`w-full p-4 text-sm bg-slate-50 dark:bg-slate-800 border rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 ${
+                    className={`aegis-input w-full p-4 text-sm ${
                       fieldErrors.bio
                         ? 'border-rose-400 dark:border-rose-600'
-                        : 'border-slate-200 dark:border-slate-700'
+                        : ''
                     }`}
                   />
                   {fieldErrors.bio && (
@@ -1457,14 +1429,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Learning track: <strong className="text-slate-700 dark:text-slate-200">{userStats.category === 'senior' ? 'Senior Citizen' : 'Student'}</strong> (set during onboarding)
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                  <SwitchRow
+                    id="account-is-public"
+                    title="Show my profile to other users"
+                    description="Allow other defenders to view your public profile statistics, badges, and recent community reports."
+                    checked={isPublic}
+                    onChange={setIsPublic}
+                    icon={<Globe className="w-4 h-4" />}
+                  />
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Learning track: <strong className="text-slate-800 dark:text-slate-200">{userStats.category === 'senior' ? 'Senior Citizen' : 'Student'}</strong> (set during onboarding)
                   </p>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+                    className="self-start sm:self-center min-h-[44px] py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
                   >
                     <Save className="w-4 h-4" />
                     <span>{saving ? 'Saving...' : 'Save Account Settings'}</span>
@@ -1494,7 +1477,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       reduceMotion: false,
                     })
                   }
-                  className="self-start sm:self-center text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  className="self-start sm:self-center min-h-[44px] inline-flex items-center text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                 >
                   Reset to Track Defaults
                 </button>
@@ -1518,7 +1501,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         role="radio"
                         aria-checked={selected}
                         onClick={() => updateAppearanceImmediate({ theme: option.id })}
-                        className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border text-sm font-semibold transition-all cursor-pointer ${
+                        className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border text-sm font-semibold transition-colors cursor-pointer ${
                           selected
                             ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 ring-2 ring-sky-500/30'
                             : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
@@ -1552,7 +1535,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   onChange={(e) => updateAppearanceImmediate({ fontSize: Number(e.target.value) }, true)}
                   className="w-full accent-sky-600 cursor-pointer"
                 />
-                <div className="flex justify-between text-[11px] text-slate-400 font-medium tabular-nums">
+                <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 font-medium tabular-nums">
                   <span>14px (Compact)</span>
                   <span>16px (Standard)</span>
                   <span>18px (Large)</span>
@@ -1616,14 +1599,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         role="radio"
                         aria-checked={selected}
                         onClick={() => setDailyGoal(goal.count)}
-                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                        className={`p-3.5 rounded-2xl border text-left transition-colors cursor-pointer ${
                           selected
                             ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 ring-2 ring-sky-500/30'
                             : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                         }`}
                       >
                         <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{goal.label}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">{goal.sub}</div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400 tabular-nums mt-0.5">{goal.sub}</div>
                       </button>
                     );
                   })}
@@ -1661,14 +1644,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         role="radio"
                         aria-checked={selected}
                         onClick={() => setPreferredDifficulty(diff.id)}
-                        className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                        className={`p-4 rounded-2xl border text-left transition-colors cursor-pointer ${
                           selected
                             ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 ring-2 ring-sky-500/30'
                             : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                         }`}
                       >
                         <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{diff.title}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">{diff.desc}</div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400 mt-1">{diff.desc}</div>
                       </button>
                     );
                   })}
@@ -1689,7 +1672,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{saving ? 'Saving...' : 'Save Learning Settings'}</span>
@@ -1745,7 +1728,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{saving ? 'Saving...' : 'Save Notification Settings'}</span>
@@ -1765,20 +1748,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               {/* Linked Sign-in Method */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="aegis-panel-muted p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
                   <div className="w-10 h-10 rounded-xl bg-sky-600/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                     <Lock className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Linked Sign-In Method</p>
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-400">Linked Sign-In Method</p>
                     <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{authProviderInfo.label}</p>
                     {authProviderInfo.detail && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{authProviderInfo.detail}</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{authProviderInfo.detail}</p>
                     )}
                   </div>
                 </div>
-                <span className="self-start sm:self-center text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-lg">
+                <span className="self-start sm:self-center text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   Active
                 </span>
               </div>
@@ -1786,17 +1769,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Change Password */}
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-slate-500" />
+                  <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                   <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Change Password</h3>
                 </div>
 
                 {authProviderInfo.type === 'password' ? (
                   <form onSubmit={handleChangePassword} className="max-w-md space-y-4">
                     {passwordError && (
-                      <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span>{passwordError}</span>
-                      </div>
+                      <ErrorStateCard compact message={passwordError} />
                     )}
 
                     <div>
@@ -1810,13 +1790,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                           autoComplete="current-password"
-                          className="w-full px-4 py-2.5 pr-10 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                          className="aegis-input w-full px-4 py-2.5 pr-11 text-sm"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPasswords((v) => !v)}
                           aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center rounded-lg cursor-pointer"
                         >
                           {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -1833,7 +1813,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         autoComplete="new-password"
-                        className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                        className="aegis-input w-full px-4 py-2.5 text-sm"
                       />
                     </div>
 
@@ -1847,20 +1827,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         autoComplete="new-password"
-                        className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100"
+                        className="aegis-input w-full px-4 py-2.5 text-sm"
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={passwordLoading}
-                      className="px-4 py-2.5 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white cursor-pointer"
+                      className="min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white transition-colors cursor-pointer"
                     >
                       {passwordLoading ? 'Updating Password...' : 'Update Password'}
                     </button>
                   </form>
                 ) : (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                  <p className="aegis-panel-muted text-xs text-slate-600 dark:text-slate-400 p-4">
                     {authProviderInfo.type === 'google'
                       ? 'Your account uses Google Sign-In. Manage your password and 2-step verification directly in your Google Account security settings.'
                       : 'Password management is unavailable in Demo Guest mode. Sign up with email or Google to secure a persistent account.'}
@@ -1872,14 +1852,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Sign Out of This Device</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Ends your active session on this browser and returns you to the sign-in screen.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onSignOut()}
-                  className="self-start sm:self-center px-4 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-2 cursor-pointer"
+                  className="self-start sm:self-center min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out</span>
@@ -1893,16 +1873,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div id="panel-data" role="tabpanel" aria-labelledby="tab-data" className="space-y-6">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Data &amp; Privacy Controls</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Download a portable copy of your records, reset your learning progress, or permanently delete your account.
                 </p>
               </div>
 
               {/* Export JSON */}
-              <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="aegis-panel-muted p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Export My Data</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                     Download your profile, completed modules, challenges, activity log, and weekly stats as JSON.
                   </p>
                 </div>
@@ -1910,7 +1890,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={handleExportData}
                   disabled={exporting}
-                  className="self-start sm:self-center px-4 py-2.5 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                  className="self-start sm:self-center min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white inline-flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>{exporting ? 'Preparing JSON...' : 'Export as JSON'}</span>
@@ -1929,9 +1909,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   type="button"
                   onClick={() => {
                     setResetConfirmText('');
+                    setResetError(null);
                     setShowResetModal(true);
                   }}
-                  className="self-start sm:self-center px-4 py-2.5 text-sm font-semibold rounded-xl border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                  className="self-start sm:self-center min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 inline-flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Reset Progress</span>
@@ -1954,7 +1935,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     setDeleteError(null);
                     setShowDeleteModal(true);
                   }}
-                  className="self-start sm:self-center px-4 py-2.5 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                  className="self-start sm:self-center min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center gap-2 shrink-0 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>Delete Account</span>
@@ -1973,7 +1954,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           aria-modal="true"
           aria-labelledby="crop-modal-title"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+          <div className="aegis-card aegis-scale-in max-w-md w-full p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <h3 id="crop-modal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Crop &amp; Preview Avatar
@@ -1985,7 +1966,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   setCropSourceUrl(null);
                 }}
                 aria-label="Close crop dialog"
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                className="min-h-[36px] min-w-[36px] rounded-xl text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2069,14 +2050,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   URL.revokeObjectURL(cropSourceUrl);
                   setCropSourceUrl(null);
                 }}
-                className="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleApplyCroppedAvatar}
-                className="px-4 py-2 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white transition-colors cursor-pointer"
               >
                 Apply Avatar
               </button>
@@ -2093,30 +2074,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           aria-modal="true"
           aria-labelledby="reset-modal-title"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+          <div className="aegis-card aegis-scale-in max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
               <AlertTriangle className="w-6 h-6 shrink-0" />
               <h3 id="reset-modal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Reset All Learning Progress?
               </h3>
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              This will permanently erase your completed modules, XP ({userStats.xp.toLocaleString()}), and streaks. Type{' '}
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              This will permanently erase your completed modules, challenges, activity log, badges, XP ({userStats.xp.toLocaleString()}), and streaks. Type{' '}
               <strong className="font-mono text-slate-900 dark:text-slate-100">RESET</strong> to confirm.
             </p>
+            {resetError && (
+              <ErrorStateCard compact message={resetError} />
+            )}
             <input
               type="text"
               aria-label="Type RESET to confirm"
+              disabled={resetting}
               value={resetConfirmText}
               onChange={(e) => setResetConfirmText(e.target.value)}
               placeholder="Type RESET"
-              className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-slate-100"
+              className="aegis-input w-full px-4 py-2.5 text-sm disabled:opacity-60"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={resetting}
                 onClick={() => setShowResetModal(false)}
-                className="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -2124,7 +2110,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 disabled={resetting || resetConfirmText.trim().toUpperCase() !== 'RESET'}
                 onClick={handleConfirmResetProgress}
-                className="px-4 py-2 text-sm font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white transition-colors cursor-pointer"
               >
                 {resetting ? 'Resetting...' : 'Confirm Reset'}
               </button>
@@ -2141,14 +2127,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           aria-modal="true"
           aria-labelledby="delete-modal-title"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+          <div className="aegis-card aegis-scale-in max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
               <AlertCircle className="w-6 h-6 shrink-0" />
               <h3 id="delete-modal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Permanently Delete Account?
               </h3>
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               All of your Aegis records, stats, and authentication credentials will be permanently deleted.
               {authProviderInfo.type === 'google'
                 ? ' You will be prompted to re-authenticate with Google before deletion completes.'
@@ -2158,9 +2144,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </p>
 
             {deleteError && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-                {deleteError}
-              </div>
+              <ErrorStateCard compact message={deleteError} />
             )}
 
             {authProviderInfo.type === 'password' && (
@@ -2174,7 +2158,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
                   placeholder="Verify your password"
-                  className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500 text-slate-900 dark:text-slate-100"
+                  className="aegis-input w-full px-4 py-2.5 text-sm"
                 />
               </div>
             )}
@@ -2189,15 +2173,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 value={deleteConfirmText}
                 onChange={(e) => setDeleteConfirmText(e.target.value)}
                 placeholder="Type DELETE"
-                className="w-full px-4 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500 text-slate-900 dark:text-slate-100"
+                className="aegis-input w-full px-4 py-2.5 text-sm"
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -2205,7 +2190,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 disabled={deleting || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
                 onClick={handleConfirmDeleteAccount}
-                className="px-4 py-2 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white transition-colors cursor-pointer"
               >
                 {deleting
                   ? 'Deleting...'

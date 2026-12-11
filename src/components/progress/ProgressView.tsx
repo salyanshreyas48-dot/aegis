@@ -13,19 +13,24 @@ import {
   Award,
   Clock,
   RefreshCw,
-  AlertCircle,
   CheckCircle2,
   BookOpen,
   ArrowRight,
   Target,
   ShieldCheck,
   AlertTriangle,
-  X,
 } from 'lucide-react';
-import { db, OperationType } from '../firebase';
+import { db, OperationType } from '../../config/firebase';
 import { collection, query, where, limit, getDocs, getDoc, setDoc, doc } from 'firebase/firestore';
-import { getWeekId } from '../utils/week';
-import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../utils/demoStore';
+import { getWeekId } from '../../utils/week';
+import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../../utils/demoStore';
+import {
+  ToastBanner,
+  ErrorStateCard,
+  EmptyStateCard,
+  LoadingCardGridSkeleton,
+  LoadingListSkeleton,
+} from '../common/StateFeedback';
 
 interface ActivityEntry {
   id: string;
@@ -583,51 +588,30 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   }, [analytics.xpGrowthSeries]);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
+    <div className="aegis-fade-in max-w-6xl mx-auto space-y-6 pb-16">
       {/* Toast */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : toast.type === 'error'
-              ? 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-              : 'bg-sky-50 dark:bg-sky-950/90 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <AlertCircle className="w-5 h-5 shrink-0 text-sky-600 dark:text-sky-400" />
-          )}
-          <span className="flex-1">{toast.text}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label="Dismiss notification"
-            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        <ToastBanner
+          type={toast.type}
+          message={toast.text}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
             <span>{isSenior ? 'Senior Citizen Track' : 'Student Track'}</span>
             <span aria-hidden="true">·</span>
             <span>{activities.length} logged activities</span>
             <span aria-hidden="true">·</span>
             <span>{analytics.completedModCount} of {modules.length || 15} modules complete</span>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             Progress Intelligence
           </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-500 dark:text-slate-400`}>
+          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
             Real-time analytics, topic accuracy, study time, and cached AI recommendations from your activity history.
           </p>
         </div>
@@ -636,7 +620,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           type="button"
           onClick={loadAnalyticsData}
           disabled={loadingLogs}
-          className={`${touchTarget} px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto disabled:opacity-50`}
+          className={`${touchTarget} px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto disabled:opacity-50 transition-colors`}
         >
           <RefreshCw className={`w-4 h-4 ${loadingLogs ? 'animate-spin' : ''}`} />
           <span>Sync Activity Log</span>
@@ -645,31 +629,19 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Firestore Error State */}
       {logsError && (
-        <div
-          role="alert"
-          className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-center gap-3 text-rose-700 dark:text-rose-300 text-sm">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-            <span>{logsError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={loadAnalyticsData}
-            className={`${touchTarget} px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-center`}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
+        <ErrorStateCard
+          compact
+          message={logsError}
+          onRetry={loadAnalyticsData}
+          retrying={loadingLogs}
+          isSenior={isSenior}
+        />
       )}
 
       {/* 1. AI Progress Intelligence Hero (Cached until new activity exists) */}
       <section
         aria-label="AI Progress Intelligence"
-        className={`bg-white dark:bg-slate-900 rounded-3xl border ${
-          isSenior ? 'border-slate-300 dark:border-slate-700' : 'border-slate-200 dark:border-slate-800'
-        } p-6 sm:p-8 shadow-sm space-y-5`}
+        className="aegis-card p-6 sm:p-8 space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3">
@@ -733,28 +705,15 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
 
         {loadingLogs || insightsLoading ? (
-          <div className="space-y-3 animate-pulse" aria-busy="true">
-            <div className="h-4 w-5/6 bg-slate-200 dark:bg-slate-800 rounded" />
-            <div className="h-4 w-3/4 bg-slate-200 dark:bg-slate-800 rounded" />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              <div className="h-24 bg-slate-100 dark:bg-slate-800/70 rounded-2xl" />
-              <div className="h-24 bg-slate-100 dark:bg-slate-800/70 rounded-2xl" />
-            </div>
-          </div>
+          <LoadingListSkeleton rows={3} label="Loading AI progress insights" />
         ) : insightsError && !cachedInsights ? (
-          <div
-            role="alert"
-            className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3"
-          >
-            <span>{insightsError}</span>
-            <button
-              type="button"
-              onClick={() => refreshAiInsights(true)}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer shrink-0"
-            >
-              Retry
-            </button>
-          </div>
+          <ErrorStateCard
+            compact
+            message={insightsError}
+            onRetry={() => refreshAiInsights(true)}
+            retrying={insightsLoading}
+            isSenior={isSenior}
+          />
         ) : cachedInsights ? (
           <div className="space-y-5">
             <ul className="space-y-2.5">
@@ -834,24 +793,21 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* 2. Four Real KPI Cards */}
       <section aria-label="Key learning metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {loadingLogs ? (
-          [1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 h-28 animate-pulse"
-            />
-          ))
+          <div className="sm:col-span-2 lg:col-span-4">
+            <LoadingCardGridSkeleton count={4} columns="4" label="Loading progress metrics" />
+          </div>
         ) : (
           <>
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="aegis-card p-5 flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                 <TrendingUp className="w-6 h-6" />
               </div>
               <div className="min-w-0 tabular-nums">
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Average Scenario Score</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Average Scenario Score</p>
                 <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
                   {analytics.avgScore !== null ? `${analytics.avgScore}%` : '—'}
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {analytics.totalScoredCount > 0
                     ? `Across ${analytics.totalScoredCount} assessments`
                     : 'No scored scenarios yet'}
@@ -859,46 +815,46 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="aegis-card p-5 flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                 <Clock className="w-6 h-6" />
               </div>
               <div className="min-w-0 tabular-nums">
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Time Spent Learning</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Time Spent Learning</p>
                 <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
                   {activities.length > 0 ? formatDuration(analytics.totalSeconds) : '0m'}
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {activities.length} total sessions
                 </p>
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="aegis-card p-5 flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Flame className="w-6 h-6 fill-amber-500" />
               </div>
               <div className="min-w-0 tabular-nums">
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Streak Consistency</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Streak Consistency</p>
                 <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
                   {userStats.streak} {userStats.streak === 1 ? 'Day' : 'Days'}
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {analytics.activeDaysLast28} active days (last 28d)
                 </p>
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="aegis-card p-5 flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Award className="w-6 h-6" />
               </div>
               <div className="min-w-0 tabular-nums">
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total XP Earned</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Total XP Earned</p>
                 <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
                   {userStats.xp} XP
                 </p>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   Best streak: {Math.max(userStats.longestStreak || 0, userStats.streak)}d
                 </p>
               </div>
@@ -909,35 +865,25 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Empty State Banner if zero activity logged */}
       {!loadingLogs && activities.length === 0 && (
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 sm:p-10 text-center space-y-4">
-          <Activity className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              No activity recorded yet
-            </h2>
-            <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-500 dark:text-slate-400 max-w-md mx-auto`}>
-              Complete your first lesson or challenge to populate your daily charts, XP growth curve, streak calendar, and topic accuracy breakdown.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => onNavigate('modules')}
-              className={`${touchTarget} px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-2 cursor-pointer shadow-sm`}
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Start First Module</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('challenges')}
-              className={`${touchTarget} px-5 py-2.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl inline-flex items-center gap-2 cursor-pointer`}
-            >
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>Try Daily Challenge</span>
-            </button>
-          </div>
-        </section>
+        <EmptyStateCard
+          icon={<Activity className="w-6 h-6" />}
+          title="No activity recorded yet"
+          description="Complete your first lesson or challenge to populate your daily charts, XP growth curve, streak calendar, and topic accuracy breakdown."
+          isSenior={isSenior}
+          actions={[
+            {
+              label: 'Start First Module',
+              onClick: () => onNavigate('modules'),
+              icon: <BookOpen className="w-4 h-4" />,
+            },
+            {
+              label: 'Try Daily Challenge',
+              onClick: () => onNavigate('challenges'),
+              variant: 'secondary',
+              icon: <Sparkles className="w-4 h-4 text-amber-500" />,
+            },
+          ]}
+        />
       )}
 
       {/* 3. Daily/Weekly Activity Chart + XP Growth Curve */}
@@ -945,7 +891,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {/* Daily / Weekly Activity Bar Chart */}
         <section
           aria-label="Daily and weekly activity chart"
-          className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-5"
+          className="aegis-card p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1009,7 +955,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
 
           {loadingLogs ? (
-            <div className="h-48 bg-slate-100 dark:bg-slate-800/60 rounded-2xl animate-pulse" />
+            <LoadingListSkeleton rows={3} label="Loading activity chart" />
           ) : (
             <div className="space-y-3">
               {/* Bar Inspector Readout */}
@@ -1076,17 +1022,17 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {/* Cumulative XP Growth Curve */}
         <section
           aria-label="XP growth chart"
-          className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-5"
+          className="aegis-card p-6 space-y-5"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">XP Growth</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Cumulative XP progression over the past 14 days
               </p>
             </div>
             <div className="text-right tabular-nums">
-              <span className="text-xs text-slate-500 dark:text-slate-400 block">Current Total</span>
+              <span className="text-xs text-slate-600 dark:text-slate-400 block">Current Total</span>
               <span className="text-lg font-extrabold text-sky-600 dark:text-sky-400">
                 {userStats.xp} XP
               </span>
@@ -1094,7 +1040,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           </div>
 
           {loadingLogs ? (
-            <div className="h-52 bg-slate-100 dark:bg-slate-800/60 rounded-2xl animate-pulse" />
+            <LoadingListSkeleton rows={3} label="Loading XP growth chart" />
           ) : (
             <div className="space-y-3">
               <div className="bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 p-3">
@@ -1176,7 +1122,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       {/* 4. 28-Day Real Streak Calendar */}
       <section
         aria-label="28-day activity and streak calendar"
-        className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-5"
+        className="aegis-card p-6 sm:p-8 space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -1186,12 +1132,12 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 Streak Calendar (Last 4 Weeks)
               </h2>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
               Monday–Sunday activity grid · {analytics.activeDaysLast28} of 28 days active
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span>Rest</span>
             <span className="w-3.5 h-3.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" aria-hidden="true" />
             <span className="w-3.5 h-3.5 rounded bg-sky-200 dark:bg-sky-900" aria-hidden="true" />
@@ -1202,41 +1148,41 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         </div>
 
         {loadingLogs ? (
-          <div className="h-44 bg-slate-100 dark:bg-slate-800/60 rounded-2xl animate-pulse" />
+          <LoadingListSkeleton rows={3} label="Loading streak calendar" />
         ) : (
           <div className="space-y-2">
-            <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-xs font-semibold text-slate-600 dark:text-slate-400">
               {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
                 <div key={d}>{d}</div>
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-2 tabular-nums">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2 tabular-nums">
               {analytics.streakCalendar.map((cell) => {
                 const intensityClass = cell.isFuture
-                  ? 'bg-slate-50 dark:bg-slate-900/40 border-dashed border-slate-200 dark:border-slate-800 text-slate-300 dark:text-slate-700'
+                  ? 'bg-slate-50 dark:bg-slate-900/40 border-dashed border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600'
                   : cell.xp >= 200
                   ? 'bg-sky-600 border-sky-600 text-white'
                   : cell.xp >= 100
                   ? 'bg-sky-500 border-sky-500 text-white'
                   : cell.count > 0
                   ? 'bg-sky-100 dark:bg-sky-950/60 border-sky-300 dark:border-sky-800 text-sky-900 dark:text-sky-200'
-                  : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400';
+                  : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400';
 
                 return (
                   <div
                     key={cell.dateKey}
                     title={`${cell.label}: ${cell.count} sessions · +${cell.xp} XP`}
-                    className={`p-2 sm:p-3 rounded-xl border text-center transition-colors ${intensityClass} ${
+                    className={`p-1.5 sm:p-2.5 rounded-xl border text-center transition-colors ${intensityClass} ${
                       cell.isToday ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-slate-900' : ''
                     }`}
                   >
                     <span className="block text-xs font-bold">{cell.dayOfMonth}</span>
-                    <span className="block text-[10px] mt-0.5 truncate">
+                    <span className="block text-[10px] sm:text-xs mt-0.5 truncate">
                       {cell.isFuture
                         ? '—'
                         : cell.count > 0
-                        ? `+${cell.xp} XP`
+                        ? `+${cell.xp}`
                         : 'Rest'}
                     </span>
                   </div>
@@ -1252,26 +1198,22 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {/* Strong Topics */}
         <section
           aria-label="Strong topics"
-          className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4"
+          className="aegis-card p-6 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Strong Topics</h2>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
               {analytics.strongTopics.length} mastered
             </span>
           </div>
 
           {loadingLogs ? (
-            <div className="space-y-3 animate-pulse">
-              {[1, 2].map((i) => (
-                <div key={i} className="h-16 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
-              ))}
-            </div>
+            <LoadingListSkeleton rows={2} label="Loading strong topics" />
           ) : analytics.strongTopics.length === 0 ? (
-            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2">
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 space-y-2">
               <p>Score 80%+ on a module scenario or complete modules to build your Strong Topics list.</p>
             </div>
           ) : (
@@ -1285,7 +1227,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                       {topic.title}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                       {topic.lessonsDone}/{topic.totalLessons} lessons · Strong performance
                     </p>
                   </div>
@@ -1296,7 +1238,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectModule(topic.moduleObj)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 cursor-pointer transition-colors"
                     >
                       Review
                     </button>
@@ -1310,7 +1252,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         {/* Weak / Focus Topics */}
         <section
           aria-label="Weak and focus topics"
-          className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4"
+          className="aegis-card p-6 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1319,17 +1261,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 Topics to Strengthen
               </h2>
             </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
               {analytics.weakTopics.length} priority areas
             </span>
           </div>
 
           {loadingLogs ? (
-            <div className="space-y-3 animate-pulse">
-              {[1, 2].map((i) => (
-                <div key={i} className="h-16 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
-              ))}
-            </div>
+            <LoadingListSkeleton rows={2} label="Loading focus topics" />
           ) : analytics.weakTopics.length === 0 ? (
             <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">
@@ -1345,7 +1283,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     const m = modules.find((mod) => mod.id === analytics.candidateModules[0].id);
                     if (m) onSelectModule(m);
                   }}
-                  className={`${touchTarget} px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
+                  className={`${touchTarget} px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors`}
                 >
                   <span>Start {analytics.candidateModules[0].title}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1363,7 +1301,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
                       {topic.title}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                       {topic.lessonsDone}/{topic.totalLessons} lessons ·{' '}
                       {topic.avgScore !== null ? 'Score below 80%' : 'In progress'}
                     </p>
@@ -1375,7 +1313,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectModule(topic.moduleObj)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer transition-colors"
                     >
                       Practice
                     </button>

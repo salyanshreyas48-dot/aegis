@@ -32,6 +32,7 @@
         "dailyGoal": { "type": "integer" },
         "preferredDifficulty": { "type": "string", "enum": ["beginner", "intermediate", "adaptive"] },
         "studyReminders": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
         "pendingDailyChallenge": { "type": "object" },
         "pendingWeeklyChallenge": { "type": "object" },
         "seenChallengeKeys": { "type": "array", "items": { "type": "string" } },
@@ -109,6 +110,82 @@
         "unlockedAt": { "type": "string" }
       },
       "required": ["userId", "badgeId", "unlockedAt"]
+    },
+    "CommunityReport": {
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "isAnonymous": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 100 },
+        "scamType": {
+          "type": "string",
+          "enum": [
+            "phishing", "upi_fraud", "fake_job", "lottery_scam", "otp_fraud",
+            "romance_scam", "fake_kyc", "tech_support", "crypto_scam", "social_impersonation",
+            "fake_shopping", "loan_app_fraud", "sextortion", "deepfake_scam", "malware_apps", "unknown"
+          ]
+        },
+        "description": { "type": "string", "maxLength": 1500 },
+        "redFlags": { "type": "string", "maxLength": 500 },
+        "actionTaken": { "type": "string", "maxLength": 500 },
+        "moneyLost": { "type": "string", "enum": ["yes", "no", "almost"] },
+        "helpfulCount": { "type": "integer" },
+        "flagCount": { "type": "integer" },
+        "dayNum": { "type": "integer" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["authorId", "authorName", "isAnonymous", "title", "scamType", "description", "moneyLost", "helpfulCount", "flagCount", "dayNum", "createdAt"]
+    },
+    "CommunityReportVote": {
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["reportId", "userId", "createdAt"]
+    },
+    "CommunityReportFlag": {
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "userId": { "type": "string" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["reportId", "userId", "reason", "createdAt"]
+    },
+    "CommunityReportLimit": {
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayNum": { "type": "integer" },
+        "count": { "type": "integer" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "dayNum", "count", "updatedAt"]
+    },
+    "PublicProfile": {
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "avatarUrl": { "type": "string" },
+        "category": { "type": "string", "enum": ["student", "senior"] },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "longestStreak": { "type": "integer" },
+        "modulesCompleted": { "type": "integer" },
+        "badgesCount": { "type": "integer" },
+        "badges": { "type": "array", "items": { "type": "object" } },
+        "joinDate": { "type": "string" },
+        "bio": { "type": "string", "maxLength": 300 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "displayName", "category", "level", "xp", "streak", "modulesCompleted", "isPublic", "updatedAt"]
     }
   },
   "firestore": {
@@ -142,6 +219,31 @@
         "schema": "WeeklyStat",
         "read": "true",
         "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      },
+      "/communityReports/{reportId}": {
+        "schema": "CommunityReport",
+        "read": "request.auth != null",
+        "write": "request.auth != null && request.resource.data.authorId == request.auth.uid"
+      },
+      "/communityReportVotes/{voteId}": {
+        "schema": "CommunityReportVote",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      },
+      "/communityReportFlags/{flagId}": {
+        "schema": "CommunityReportFlag",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      },
+      "/communityReportLimits/{limitId}": {
+        "schema": "CommunityReportLimit",
+        "read": "request.auth != null && resource.data.userId == request.auth.uid",
+        "write": "request.auth != null && request.resource.data.userId == request.auth.uid"
+      },
+      "/publicProfiles/{profileId}": {
+        "schema": "PublicProfile",
+        "read": "request.auth != null",
+        "write": "request.auth != null && request.resource.data.uid == request.auth.uid"
       }
     }
   }

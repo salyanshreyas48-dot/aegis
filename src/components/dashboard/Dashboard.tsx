@@ -15,18 +15,18 @@ import {
   Calendar,
   TrendingUp,
   RefreshCw,
-  AlertTriangle,
   Sparkles,
   Lock,
   Activity,
   Crown,
   Target,
 } from 'lucide-react';
-import { auth, db } from '../firebase';
+import { auth, db } from '../../config/firebase';
 import { collection, query, where, limit, getDocs } from 'firebase/firestore';
-import { getWeekId, getTimeUntilMondayReset } from '../utils/week';
-import { isRealFirebaseUser, readDemoSandbox } from '../utils/demoStore';
-import { UserProfileData } from './ProfileView';
+import { getWeekId, getTimeUntilMondayReset } from '../../utils/week';
+import { isRealFirebaseUser, readDemoSandbox } from '../../utils/demoStore';
+import { ErrorStateCard, EmptyStateCard, LoadingListSkeleton } from '../common/StateFeedback';
+import type { UserProfileData } from '../../types/user';
 
 interface DashboardProps {
   user: any;
@@ -391,9 +391,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const allModulesDone = modules.length > 0 && completedModulesCount >= modules.length;
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="aegis-fade-in space-y-6 pb-12">
       {/* 1. Greeting Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-sky-600 via-blue-700 to-indigo-800 text-white p-6 sm:p-8 lg:p-10 shadow-xl">
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sky-600 via-blue-700 to-indigo-800 text-white p-6 sm:p-8 lg:p-10 shadow-lg">
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-semibold text-sky-100">
@@ -420,7 +420,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectModule(continueModule)}
-                  className="min-h-[44px] px-5 py-2.5 bg-white text-blue-900 font-bold text-sm rounded-2xl shadow-md hover:bg-sky-50 transition-colors inline-flex items-center gap-2 cursor-pointer"
+                  className="min-h-[44px] px-5 py-2.5 bg-white text-blue-900 font-bold text-sm rounded-xl shadow-xs hover:bg-sky-50 transition-colors inline-flex items-center gap-2 cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-sky-600" />
                   <span>{allModulesDone ? 'Review Modules' : continueLessonsDone > 0 ? 'Continue Learning' : 'Start Learning'}</span>
@@ -430,7 +430,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('challenges')}
-                className="min-h-[44px] px-5 py-2.5 bg-white/15 hover:bg-white/25 text-white font-semibold text-sm rounded-2xl border border-white/25 transition-colors inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 bg-white/15 hover:bg-white/25 text-white font-semibold text-sm rounded-xl border border-white/25 transition-colors inline-flex items-center gap-2 cursor-pointer"
               >
                 <Flame className="w-4 h-4 text-amber-300" />
                 <span>Today&apos;s Challenge</span>
@@ -439,7 +439,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {/* Level Progress Widget */}
-          <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-4 sm:p-5 min-w-[220px] space-y-2 tabular-nums">
+          <div className="bg-white/10 backdrop-blur-xs border border-white/20 rounded-2xl p-4 sm:p-5 w-full lg:w-64 shrink-0 space-y-2 tabular-nums">
             <div className="flex items-center justify-between text-xs font-semibold text-sky-100">
               <span>Level {level} Progress</span>
               <span>{xpIntoLevel} / 250 XP</span>
@@ -447,7 +447,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="w-full h-2 bg-white/20 rounded-full overflow-hidden">
               <div className="h-full bg-amber-300 transition-all duration-300" style={{ width: `${levelPercent}%` }} />
             </div>
-            <p className="text-[11px] text-sky-100/90">
+            <p className="text-xs text-sky-100/95">
               {250 - xpIntoLevel} XP to Level {level + 1}
             </p>
           </div>
@@ -456,76 +456,66 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Feed Error Banner */}
       {feedError && (
-        <div
-          role="alert"
-          className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
-        >
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
-            <span>{feedError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={loadDashboardFeeds}
-            className="self-start sm:self-center min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
+        <ErrorStateCard
+          compact
+          message={feedError}
+          onRetry={loadDashboardFeeds}
+          retrying={feedLoading}
+          isSenior={isSenior}
+        />
       )}
 
       {/* 2. Quick Stats Row (Streak, XP, Modules, Badges) */}
       <section aria-label="Account Key Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+        <div className="aegis-card p-5 sm:p-6 flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
             <Flame className="w-6 h-6 fill-amber-500" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Current Streak</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Current Streak</p>
             <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {userStats.streak} {userStats.streak === 1 ? 'Day' : 'Days'}
             </p>
-            <p className="text-[11px] text-slate-400 tabular-nums">Best: {longestStreak}d</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">Best: {longestStreak}d</p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+        <div className="aegis-card p-5 sm:p-6 flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
             <Trophy className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Total XP Earned</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Total XP Earned</p>
             <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {userStats.xp.toLocaleString()} XP
             </p>
-            <p className="text-[11px] text-slate-400 tabular-nums">Level {level}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">Level {level}</p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+        <div className="aegis-card p-5 sm:p-6 flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Modules Completed</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Modules Completed</p>
             <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {completedModulesCount} / {modules.length || 15}
             </p>
-            <p className="text-[11px] text-slate-400 tabular-nums">{totalLessonsCompleted} lessons done</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{totalLessonsCompleted} lessons done</p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+        <div className="aegis-card p-5 sm:p-6 flex items-center gap-4">
           <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <Award className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Badges Unlocked</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">Badges Unlocked</p>
             <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {unlockedBadgesCount} / {badges.length}
             </p>
-            <p className="text-[11px] text-slate-400">Real milestones</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Verified milestones</p>
           </div>
         </div>
       </section>
@@ -533,28 +523,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* 3. Continue Learning + Today's Challenge + Weekly Challenge Countdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Continue Learning Card */}
-        <section className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm flex flex-col justify-between">
+        <section className="aegis-card lg:col-span-2 p-6 sm:p-8 flex flex-col justify-between">
           {modulesLoading && modules.length === 0 ? (
-            <div className="space-y-4 animate-pulse" aria-busy="true">
-              <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-7 w-2/3 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-12 w-full bg-slate-100 dark:bg-slate-800/70 rounded" />
-              <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full" />
-            </div>
+            <LoadingListSkeleton rows={3} label="Loading recommended module" />
           ) : !continueModule ? (
-            <div className="py-6 text-center space-y-3">
-              <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                No modules available right now. Open Modules to reload.
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigate('modules')}
-                className="min-h-[44px] px-4 py-2 bg-sky-600 text-white rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Open Modules
-              </button>
-            </div>
+            <EmptyStateCard
+              icon={<BookOpen className="w-6 h-6" />}
+              title="No modules available right now"
+              description="Open the Modules catalog to reload your scam defense curriculum."
+              isSenior={isSenior}
+              actions={[{ label: 'Open Modules', onClick: () => onNavigate('modules') }]}
+            />
           ) : (
             <>
               <div>
@@ -574,7 +553,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">
                   {continueModule.title}
                 </h2>
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-500 dark:text-slate-400 leading-relaxed mb-6`}>
+                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400 leading-relaxed mb-6`}>
                   {continueModule.description}
                 </p>
               </div>
@@ -605,14 +584,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
                     <Clock className="w-4 h-4" />
                     <span>~{Math.max(4, (continueTotalLessons - continueLessonsDone) * 3)} mins remaining</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => onSelectModule(continueModule)}
-                    className="min-h-[44px] px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors inline-flex items-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer"
                   >
                     <span>
                       {continueIsCompleted
@@ -634,7 +613,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* Daily & Weekly Challenge Status Cards */}
         <div className="space-y-5">
           {/* Today's Challenge */}
-          <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+          <section className="aegis-card p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Flame className="w-5 h-5 text-amber-500 shrink-0" />
@@ -681,7 +660,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </section>
 
           {/* Weekly Challenge Status & Countdown */}
-          <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+          <section className="aegis-card p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Calendar className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -693,14 +672,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : weekendCountdown.isWeekend
                     ? 'text-sky-600 dark:text-sky-400'
-                    : 'text-slate-500 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 {weeklyChallengeRecord ? 'Completed' : weekendCountdown.remainingText}
               </span>
             </div>
 
-            <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1.5">
+            <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5">
               <p>
                 {weeklyChallengeRecord
                   ? `Week ${currentWeekId} weekend challenge cleared (+${weeklyChallengeRecord.xpAwarded || 500} XP).`
@@ -708,7 +687,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   ? `Multi-step weekend challenge is unlocked now (${weekendCountdown.remainingText}).`
                   : `Weekend bonus scenario unlocks Saturday (${weekendCountdown.remainingText}).`}
               </p>
-              <p className="text-[11px] text-slate-400 tabular-nums">
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 Week {currentWeekId} resets Monday in {mondayResetCountdown}
               </p>
             </div>
@@ -728,7 +707,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* 4. Progress Snapshot & Leaderboard Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Progress Snapshot */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between space-y-5">
+        <section className="aegis-card p-6 flex flex-col justify-between space-y-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <TrendingUp className="w-5 h-5 text-sky-600 dark:text-sky-400" />
@@ -745,33 +724,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-4 tabular-nums">
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-slate-500 dark:text-slate-400">Lessons Done</span>
+            <div className="aegis-panel-muted p-4">
+              <span className="text-xs text-slate-600 dark:text-slate-400">Lessons Done</span>
               <p className="text-xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
                 {totalLessonsCompleted}
-                <span className="text-xs font-medium text-slate-400">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   {' '}
                   / {totalCatalogLessons || 34}
                 </span>
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-slate-500 dark:text-slate-400">Avg Scenario Score</span>
+            <div className="aegis-panel-muted p-4">
+              <span className="text-xs text-slate-600 dark:text-slate-400">Avg Scenario Score</span>
               <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
                 {avgScenarioScore !== null ? `${avgScenarioScore}%` : '—'}
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-slate-500 dark:text-slate-400">This Week XP</span>
+            <div className="aegis-panel-muted p-4">
+              <span className="text-xs text-slate-600 dark:text-slate-400">This Week XP</span>
               <p className="text-xl font-extrabold text-sky-600 dark:text-sky-400 mt-1">
                 {myLbEntry ? `${myLbEntry.points} XP` : '0 XP'}
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-slate-500 dark:text-slate-400">This Week Lessons</span>
+            <div className="aegis-panel-muted p-4">
+              <span className="text-xs text-slate-600 dark:text-slate-400">This Week Lessons</span>
               <p className="text-xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
                 {myLbEntry ? myLbEntry.lessons : 0}
               </p>
@@ -780,7 +759,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
-              <span className="text-slate-500 dark:text-slate-400">Overall Curriculum Mastery</span>
+              <span className="text-slate-600 dark:text-slate-400">Overall Curriculum Mastery</span>
               <span className="text-slate-800 dark:text-slate-200">
                 {modules.length > 0 ? Math.round((completedModulesCount / modules.length) * 100) : 0}%
               </span>
@@ -797,7 +776,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
 
         {/* Leaderboard Preview */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between space-y-4">
+        <section className="aegis-card p-6 flex flex-col justify-between space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Crown className="w-5 h-5 text-amber-500" />
@@ -816,33 +795,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {feedLoading ? (
-            <div className="space-y-3 animate-pulse" aria-busy="true">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
-              ))}
-            </div>
+            <LoadingListSkeleton rows={3} label="Loading leaderboard preview" />
           ) : feedError && top3.length === 0 ? (
-            <div role="alert" className="py-8 text-center space-y-3">
-              <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
-              <p className="text-xs text-rose-700 dark:text-rose-300">
-                Could not load weekly leaderboard standings.
-              </p>
-              <button
-                type="button"
-                onClick={loadDashboardFeeds}
-                className="min-h-[44px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry</span>
-              </button>
-            </div>
+            <ErrorStateCard
+              compact
+              message="Could not load weekly leaderboard standings."
+              onRetry={loadDashboardFeeds}
+              retrying={feedLoading}
+              isSenior={isSenior}
+            />
           ) : top3.length === 0 ? (
-            <div className="py-8 text-center space-y-3">
-              <Trophy className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No weekly scores yet for {currentWeekId}. Complete a lesson or challenge to rank #1!
-              </p>
-            </div>
+            <EmptyStateCard
+              icon={<Trophy className="w-6 h-6" />}
+              title={`No scores yet for ${currentWeekId}`}
+              description="Complete a lesson or challenge to claim the #1 spot this week."
+              isSenior={isSenior}
+            />
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {top3.map((entry, idx) => {
@@ -851,17 +819,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div
                     key={entry.id}
                     className={`py-3 flex items-center justify-between gap-3 ${
-                      isMe ? 'bg-sky-50/60 dark:bg-sky-950/30 -mx-3 px-3 rounded-xl' : ''
+                      isMe ? 'bg-sky-50/70 dark:bg-sky-950/30 -mx-3 px-3 rounded-xl' : ''
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                        className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 tabular-nums border ${
                           idx === 0
-                            ? 'bg-amber-500 text-white'
+                            ? 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40'
                             : idx === 1
-                            ? 'bg-slate-300 text-slate-900'
-                            : 'bg-amber-700 text-white'
+                            ? 'bg-slate-200 text-slate-900 border-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:border-slate-600'
+                            : 'bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/40'
                         }`}
                       >
                         #{idx + 1}
@@ -870,7 +838,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                           {entry.displayName} {isMe ? '(You)' : ''}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
                           {entry.category === 'senior' ? 'Senior Citizen' : 'Student'} · {entry.lessons} lessons
                         </p>
                       </div>
@@ -885,13 +853,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-600 dark:text-slate-400">
               Your Rank:{' '}
               <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
                 {myLbRank ? `#${myLbRank} of ${leaderboardEntries.length}` : 'Unranked yet'}
               </strong>
             </span>
-            <span className="text-slate-400 tabular-nums">Resets in {mondayResetCountdown}</span>
+            <span className="text-slate-500 dark:text-slate-400 tabular-nums">Resets in {mondayResetCountdown}</span>
           </div>
         </section>
       </div>
@@ -899,7 +867,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* 5. Recent Activity & Badges Showcase */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Activity */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+        <section className="aegis-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Activity className="w-5 h-5 text-sky-600 dark:text-sky-400" />
@@ -910,47 +878,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
               onClick={loadDashboardFeeds}
               disabled={feedLoading}
               aria-label="Refresh recent activity"
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] min-w-[40px] p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50 flex items-center justify-center transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${feedLoading ? 'animate-spin' : ''}`} />
             </button>
           </div>
 
           {feedLoading ? (
-            <div className="space-y-3 animate-pulse" aria-busy="true">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
-              ))}
-            </div>
+            <LoadingListSkeleton rows={3} label="Loading recent activity" />
           ) : feedError && recentActivity.length === 0 ? (
-            <div role="alert" className="py-8 text-center space-y-3">
-              <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
-              <p className="text-xs text-rose-700 dark:text-rose-300">
-                Could not load your recent training activity.
-              </p>
-              <button
-                type="button"
-                onClick={loadDashboardFeeds}
-                className="min-h-[44px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry</span>
-              </button>
-            </div>
+            <ErrorStateCard
+              compact
+              message="Could not load your recent training activity."
+              onRetry={loadDashboardFeeds}
+              retrying={feedLoading}
+              isSenior={isSenior}
+            />
           ) : recentActivity.length === 0 ? (
-            <div className="py-8 text-center space-y-3">
-              <Target className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No training activity recorded yet. Complete a lesson or challenge to see your history here.
-              </p>
-              <button
-                type="button"
-                onClick={() => onNavigate('modules')}
-                className="min-h-[40px] px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Explore Modules
-              </button>
-            </div>
+            <EmptyStateCard
+              icon={<Target className="w-6 h-6" />}
+              title="No activity recorded yet"
+              description="Complete a lesson or challenge to see your training history here."
+              isSenior={isSenior}
+              actions={[{ label: 'Explore Modules', onClick: () => onNavigate('modules') }]}
+            />
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {recentActivity.map((act) => {
@@ -968,7 +919,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {act.title}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
                         {typeLabel}
                         {typeof act.score === 'number' ? ` · Score ${act.score}/100` : ''}
                         {' · '}
@@ -986,13 +937,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
 
         {/* Badges Showcase */}
-        <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+        <section className="aegis-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Sparkles className="w-5 h-5 text-amber-500" />
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Badges &amp; Milestones</h2>
             </div>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
               {unlockedBadgesCount} of {badges.length} unlocked
             </span>
           </div>
@@ -1003,15 +954,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 key={badge.id}
                 className={`p-3.5 rounded-2xl border flex items-center gap-3 transition-colors ${
                   badge.unlocked
-                    ? 'bg-emerald-50/50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
-                    : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-800 opacity-75'
+                    ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                    : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
                 }`}
               >
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     badge.unlocked
                       ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-400'
+                      : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {badge.unlocked ? <Award className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
@@ -1020,7 +971,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                     {badge.title}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                     {badge.unlocked ? `Unlocked · ${badge.requirement}` : badge.requirement}
                   </p>
                 </div>

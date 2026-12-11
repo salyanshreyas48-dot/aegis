@@ -41,7 +41,7 @@ service cloud.firestore {
           'xp', 'streak', 'longestStreak', 'bio', 'ageGroup',
           'language', 'country', 'timezone', 'theme', 'fontSize',
           'highContrast', 'reduceMotion', 'dailyGoal', 'preferredDifficulty',
-          'studyReminders', 'notifications', 'notificationPreferences',
+          'studyReminders', 'isPublic', 'notifications', 'notificationPreferences',
           'pendingDailyChallenge', 'pendingWeeklyChallenge',
           'seenChallengeKeys', 'seenChallengeTitles',
           'aiInsightsCache', 'createdAt', 'lastActiveDate'
@@ -66,6 +66,7 @@ service cloud.firestore {
         && (!('dailyGoal' in data) || (data.dailyGoal is number && data.dailyGoal >= 1 && data.dailyGoal <= 20))
         && (!('preferredDifficulty' in data) || data.preferredDifficulty in ['beginner', 'intermediate', 'adaptive'])
         && (!('studyReminders' in data) || data.studyReminders is bool)
+        && (!('isPublic' in data) || data.isPublic is bool)
         && (!('notifications' in data) || data.notifications is map)
         && (!('notificationPreferences' in data) || data.notificationPreferences is bool)
         && (!('pendingDailyChallenge' in data) || data.pendingDailyChallenge == null || data.pendingDailyChallenge is map)
@@ -178,6 +179,90 @@ service cloud.firestore {
         && (!('updatedAt' in data) || isValidShortStr(data.updatedAt, 64));
     }
 
+    function serverUtcDayNum() {
+      return request.time.year() * 10000 + request.time.month() * 100 + request.time.day();
+    }
+
+    function isValidCommunityReport(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'scamType',
+          'description', 'moneyLost', 'helpfulCount', 'flagCount', 'dayNum', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'scamType',
+          'description', 'redFlags', 'actionTaken', 'moneyLost',
+          'helpfulCount', 'flagCount', 'dayNum', 'createdAt'
+        ])
+        && data.authorId is string && data.authorId.size() > 0 && data.authorId.size() <= 128
+        && isValidNonEmptyStr(data.authorName, 100)
+        && data.isAnonymous is bool
+        && isValidNonEmptyStr(data.title, 100)
+        && data.scamType in [
+          'phishing', 'upi_fraud', 'fake_job', 'lottery_scam', 'otp_fraud',
+          'romance_scam', 'fake_kyc', 'tech_support', 'crypto_scam', 'social_impersonation',
+          'fake_shopping', 'loan_app_fraud', 'sextortion', 'deepfake_scam', 'malware_apps',
+          'unknown'
+        ]
+        && isValidNonEmptyStr(data.description, 1500)
+        && (!('redFlags' in data) || isValidShortStr(data.redFlags, 500))
+        && (!('actionTaken' in data) || isValidShortStr(data.actionTaken, 500))
+        && data.moneyLost in ['yes', 'no', 'almost']
+        && data.helpfulCount is int && data.helpfulCount >= 0 && data.helpfulCount <= 1000000
+        && data.flagCount is int && data.flagCount >= 0 && data.flagCount <= 100000
+        && data.dayNum is int && data.dayNum >= 20240101 && data.dayNum <= 21001231
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityReportVote(data) {
+      return data.keys().hasAll(['reportId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'userId', 'createdAt'])
+        && isValidId(data.reportId)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityReportFlag(data) {
+      return data.keys().hasAll(['reportId', 'userId', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'userId', 'reason', 'createdAt'])
+        && isValidId(data.reportId)
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() > 0 && data.userId.size() <= 128
+        && isValidNonEmptyStr(data.reason, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityReportLimit(data) {
+      return data.keys().hasAll(['userId', 'dayNum', 'count', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'dayNum', 'count', 'updatedAt'])
+        && data.userId is string && data.userId == request.auth.uid && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.dayNum is int && data.dayNum >= 20240101 && data.dayNum <= 21001231
+        && data.count is int && data.count >= 1 && data.count <= 5
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, profileId) {
+      return data.keys().hasAll(['uid', 'displayName', 'category', 'level', 'xp', 'streak', 'modulesCompleted', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'avatarUrl', 'category', 'level', 'xp',
+          'streak', 'longestStreak', 'modulesCompleted', 'badgesCount',
+          'badges', 'joinDate', 'bio', 'isPublic', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == profileId && data.uid == request.auth.uid && data.uid.size() <= 128
+        && isValidNonEmptyStr(data.displayName, 100)
+        && (!('avatarUrl' in data) || isValidShortStr(data.avatarUrl, 350000))
+        && data.category in ['student', 'senior']
+        && data.level is number && data.level >= 1 && data.level <= 1000
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && (!('longestStreak' in data) || (data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 10000))
+        && data.modulesCompleted is number && data.modulesCompleted >= 0 && data.modulesCompleted <= 100
+        && (!('badgesCount' in data) || (data.badgesCount is number && data.badgesCount >= 0 && data.badgesCount <= 100))
+        && (!('badges' in data) || (data.badges is list && data.badges.size() <= 100))
+        && (!('joinDate' in data) || isValidShortStr(data.joinDate, 64))
+        && (!('bio' in data) || isValidShortStr(data.bio, 300))
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
     // 1. Public Curriculum (read-only for everyone, client writes blocked)
     match /modules/{moduleId} {
       allow get: if isValidId(moduleId);
@@ -208,7 +293,7 @@ service cloud.firestore {
           'bio', 'ageGroup', 'language', 'country', 'timezone',
           'theme', 'fontSize', 'highContrast', 'reduceMotion',
           'dailyGoal', 'preferredDifficulty', 'studyReminders',
-          'notifications', 'notificationPreferences',
+          'isPublic', 'notifications', 'notificationPreferences',
           'pendingDailyChallenge', 'pendingWeeklyChallenge',
           'seenChallengeKeys', 'seenChallengeTitles',
           'aiInsightsCache', 'lastActiveDate'
@@ -252,7 +337,9 @@ service cloud.firestore {
         && isValidId(logId)
         && isValidActivityLog(incoming());
       allow update: if false;
-      allow delete: if false;
+      allow delete: if isSignedIn()
+        && isValidId(logId)
+        && existing().userId == request.auth.uid;
     }
 
     // 5. Daily & Weekly Challenges (strictly owner-only, locked once completed)
@@ -279,7 +366,9 @@ service cloud.firestore {
           'scenario', 'evaluation', 'userResponses',
           'status', 'score', 'xpAwarded', 'completedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSignedIn()
+        && isValidId(challengeId)
+        && existing().userId == request.auth.uid;
     }
 
     // 6. Badges (strictly owner-only)
@@ -328,6 +417,151 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isValidId(statId)
         && existing().userId == request.auth.uid;
+    }
+
+    // 8. Community Scam Reports (any signed-in user reads; author creates/deletes; atomic vote/flag counter updates only)
+    match /communityReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidCommunityReport(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().helpfulCount == 0
+        && incoming().flagCount == 0
+        && incoming().dayNum == serverUtcDayNum()
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/communityReportLimits/$(request.auth.uid + '_' + string(incoming().dayNum))).data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/communityReportLimits/$(request.auth.uid + '_' + string(incoming().dayNum))).data.count <= 5;
+      allow update: if isSignedIn()
+        && isValidId(reportId)
+        && isValidCommunityReport(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().dayNum == existing().dayNum
+        && (
+          // Action 1: Helpful vote (+1) paired atomically with vote doc creation
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
+            && incoming().helpfulCount == existing().helpfulCount + 1
+            && !exists(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
+          ) ||
+          // Action 2: Undo helpful vote (-1) paired atomically with vote doc deletion
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
+            && incoming().helpfulCount == existing().helpfulCount - 1
+            && incoming().helpfulCount >= 0
+            && exists(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
+          ) ||
+          // Action 3: Flag report (+1) by non-author paired atomically with flag doc creation
+          (
+            existing().authorId != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['flagCount'])
+            && incoming().flagCount == existing().flagCount + 1
+            && !exists(/databases/$(database)/documents/communityReportFlags/$(reportId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/communityReportFlags/$(reportId + '_' + request.auth.uid))
+          )
+        );
+      allow delete: if isSignedIn()
+        && isValidId(reportId)
+        && existing().authorId == request.auth.uid;
+    }
+
+    // 9. Community Report Helpful Votes (1 doc per user per report: {reportId}_{uid}, owner-only)
+    match /communityReportVotes/{voteId} {
+      allow get: if isSignedIn()
+        && isValidId(voteId)
+        && (resource == null
+          ? voteId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(voteId)
+        && isValidCommunityReportVote(incoming())
+        && incoming().createdAt == request.time
+        && voteId == (incoming().reportId + '_' + request.auth.uid)
+        && exists(/databases/$(database)/documents/communityReports/$(incoming().reportId))
+        && getAfter(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.helpfulCount
+          == get(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.helpfulCount + 1;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(voteId)
+        && existing().userId == request.auth.uid
+        && (
+          !exists(/databases/$(database)/documents/communityReports/$(existing().reportId))
+          || getAfter(/databases/$(database)/documents/communityReports/$(existing().reportId)).data.helpfulCount
+            == get(/databases/$(database)/documents/communityReports/$(existing().reportId)).data.helpfulCount - 1
+        );
+    }
+
+    // 10. Community Report Flags (1 doc per user per report: {reportId}_{uid}, non-author create-only)
+    match /communityReportFlags/{flagId} {
+      allow get: if isSignedIn()
+        && isValidId(flagId)
+        && (resource == null
+          ? flagId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(flagId)
+        && isValidCommunityReportFlag(incoming())
+        && incoming().createdAt == request.time
+        && flagId == (incoming().reportId + '_' + request.auth.uid)
+        && exists(/databases/$(database)/documents/communityReports/$(incoming().reportId))
+        && get(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.authorId != request.auth.uid
+        && getAfter(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.flagCount
+          == get(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.flagCount + 1;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 11. Community Report Daily Rate Limits (max 5 reports per user per UTC day)
+    match /communityReportLimits/{limitId} {
+      allow get: if isSignedIn()
+        && isValidId(limitId)
+        && (resource == null
+          ? limitId.matches('^' + request.auth.uid + '_[0-9]{8}$')
+          : existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(limitId)
+        && isValidCommunityReportLimit(incoming())
+        && limitId == (request.auth.uid + '_' + string(incoming().dayNum))
+        && incoming().dayNum == serverUtcDayNum()
+        && incoming().count == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(limitId)
+        && isValidCommunityReportLimit(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().dayNum == existing().dayNum
+        && incoming().dayNum == serverUtcDayNum()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
+        && incoming().count == existing().count + 1
+        && incoming().count <= 5
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 12. Public Profiles (any signed-in user reads public profiles; owner-only write with no PII)
+    match /publicProfiles/{profileId} {
+      allow get: if isSignedIn() && isValidId(profileId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(profileId)
+        && isValidPublicProfile(incoming(), profileId)
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(profileId)
+        && isValidPublicProfile(incoming(), profileId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn()
+        && isValidId(profileId)
+        && existing().uid == request.auth.uid;
     }
   }
 }

@@ -9,7 +9,7 @@
  * leaderboard public fields) is readable without authentication.
  */
 
-import { auth } from '../firebase';
+import { auth } from '../config/firebase';
 
 const DEMO_STORE_KEY = 'aegis_demo_sandbox_v1';
 
@@ -97,10 +97,17 @@ export function clearDemoProgressOnly(): void {
           xp: 0,
           streak: 0,
           longestStreak: 0,
+          pendingDailyChallenge: null,
+          pendingWeeklyChallenge: null,
+          seenChallengeKeys: [],
+          seenChallengeTitles: [],
+          aiInsightsCache: null,
           lastActiveDate: new Date().toISOString(),
         }
       : null,
     progress: [],
+    challenges: [],
+    activityLog: [],
   });
 }
 
@@ -109,7 +116,44 @@ export function clearAllDemoSandbox(): void {
     localStorage.removeItem(DEMO_STORE_KEY);
     localStorage.removeItem('aegis_demo_user');
     localStorage.removeItem('aegis_demo_weekly_stats');
+    localStorage.removeItem(DEMO_COMMUNITY_KEY);
   } catch {
     // ignore
   }
 }
+
+const DEMO_COMMUNITY_KEY = 'aegis_demo_community_v1';
+
+export interface DemoCommunityStore {
+  reports: Record<string, any>[];
+  votedIds: string[];
+  flaggedIds: string[];
+  dailyCounts: Record<string, number>;
+}
+
+export function readDemoCommunityStore(): DemoCommunityStore {
+  try {
+    const raw = localStorage.getItem(DEMO_COMMUNITY_KEY);
+    if (!raw) {
+      return { reports: [], votedIds: [], flaggedIds: [], dailyCounts: {} };
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      reports: Array.isArray(parsed?.reports) ? parsed.reports : [],
+      votedIds: Array.isArray(parsed?.votedIds) ? parsed.votedIds : [],
+      flaggedIds: Array.isArray(parsed?.flaggedIds) ? parsed.flaggedIds : [],
+      dailyCounts: parsed?.dailyCounts && typeof parsed.dailyCounts === 'object' ? parsed.dailyCounts : {},
+    };
+  } catch {
+    return { reports: [], votedIds: [], flaggedIds: [], dailyCounts: {} };
+  }
+}
+
+export function writeDemoCommunityStore(next: DemoCommunityStore): void {
+  try {
+    localStorage.setItem(DEMO_COMMUNITY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+

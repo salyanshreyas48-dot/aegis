@@ -21,10 +21,11 @@ import {
   ChevronDown,
   Settings,
   Loader2,
+  MessageSquareWarning,
 } from 'lucide-react';
 
 export interface NavItem {
-  id: 'dashboard' | 'modules' | 'challenges' | 'leaderboard' | 'progress' | 'profile';
+  id: 'dashboard' | 'modules' | 'challenges' | 'community' | 'leaderboard' | 'progress' | 'profile';
   label: string;
   icon: React.FC<{ className?: string }>;
 }
@@ -33,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'modules', label: 'Learning Modules', icon: BookOpen },
   { id: 'challenges', label: 'Challenges', icon: Calendar },
+  { id: 'community', label: 'Community', icon: MessageSquareWarning },
   { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
   { id: 'progress', label: 'Progress Insights', icon: Activity },
   { id: 'profile', label: 'Profile & Settings', icon: Settings },
@@ -42,9 +44,11 @@ const PAGE_TITLES: Record<string, string> = {
   dashboard: 'Dashboard',
   modules: 'Learning Modules',
   challenges: 'Daily & Weekly Challenges',
+  community: 'Community Reports',
   leaderboard: 'Weekly Leaderboard',
   progress: 'Progress Insights',
   profile: 'Profile & Settings',
+  'public-profile': 'Defender Profile',
   'not-found': 'Page Not Found',
 };
 
@@ -182,7 +186,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => handleNavClick('dashboard')}
             className="flex items-center gap-3 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-xl p-1 -ml-1"
           >
-            <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-xs shrink-0">
               <Shield className="w-5 h-5" />
             </div>
             <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
@@ -210,7 +214,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Icon
                   className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500'
+                    isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
@@ -260,9 +264,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => handleNavClick('dashboard')}
-              className="lg:hidden flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="lg:hidden flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 rounded-xl p-1"
             >
-              <div className="w-8 h-8 rounded-lg bg-sky-600 text-white flex items-center justify-center shadow-sm">
+              <div className="w-8 h-8 rounded-lg bg-sky-600 text-white flex items-center justify-center shadow-xs">
                 <Shield className="w-4 h-4" />
               </div>
               <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
@@ -315,7 +319,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {displayName}
                 </span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                  className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform ${
                     userMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -325,12 +329,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div
                   role="menu"
                   aria-label="User Menu"
-                  className="absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50"
+                  className="aegis-scale-in origin-top-right absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50"
                 >
                   <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
                     <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{displayName}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{email}</p>
-                    <p className="text-[11px] font-medium text-sky-600 dark:text-sky-400 mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">{email}</p>
+                    <p className="text-xs font-semibold text-sky-600 dark:text-sky-400 mt-1">
                       {trackLabel} · Level {level}
                     </p>
                   </div>
@@ -340,9 +344,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => handleNavClick('profile')}
-                      className="w-full min-h-[44px] px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
+                      className="w-full min-h-[44px] px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
-                      <UserIcon className="w-4 h-4 text-slate-400" />
+                      <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                       <span>Profile &amp; Settings</span>
                     </button>
 
@@ -350,9 +354,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => handleNavClick('progress')}
-                      className="w-full min-h-[44px] px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
+                      className="w-full min-h-[44px] px-4 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
-                      <Activity className="w-4 h-4 text-slate-400" />
+                      <Activity className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                       <span>Progress Insights</span>
                     </button>
 
@@ -407,7 +411,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           />
           <div
             id="mobile-nav-drawer"
-            className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl z-10"
+            className="aegis-fade-in relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl z-10"
           >
             <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -423,7 +427,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   mobileMenuBtnRef.current?.focus();
                 }}
                 aria-label="Close navigation menu"
-                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -445,7 +449,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-100 dark:hover:bg-slate-800/70'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`} />
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'}`} />
                     <span>{item.label}</span>
                   </button>
                 );
