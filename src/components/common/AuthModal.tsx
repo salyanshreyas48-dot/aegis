@@ -179,34 +179,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6 transition-colors">
+    <main className="relative min-h-[100dvh] w-full flex flex-col items-center justify-center p-3 sm:p-4 overflow-y-auto selection:bg-sky-500 selection:text-white bg-slate-50">
+      {/* Full-screen Background Image with Light Soft Blue Overlay */}
+      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <img
+          src="/images/login-bg.webp"
+          alt="Clean bright workspace with laptop on white desk"
+          className="w-full h-full object-cover object-center"
+        />
+        {/* Soft light overlay (about 50% opacity) keeping the scene bright, light blue/white */}
+        <div className="absolute inset-0 bg-white/55 backdrop-blur-[2px] bg-gradient-to-br from-white/65 via-sky-50/50 to-blue-100/40" />
+      </div>
+
+      {/* Theme Toggle at Top Right, Non-overlapping */}
       {onToggleDarkMode && (
-        <div className="w-full max-w-md flex justify-end mb-4">
+        <div className="absolute top-3.5 right-3.5 z-20">
           <button
             type="button"
             onClick={onToggleDarkMode}
             aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-xs inline-flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/90 backdrop-blur-md border border-slate-200 text-slate-800 hover:bg-white shadow-xs inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
           >
-            {darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-sky-600" />}
+            {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5 text-sky-600" />}
             <span>{darkMode ? 'Light' : 'Dark'}</span>
           </button>
         </div>
       )}
 
-      <div className="aegis-card aegis-scale-in w-full max-w-md shadow-xl p-6 sm:p-8">
-        <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-3">
-            <Shield className="w-8 h-8" />
+      {/* Compact Frosted Login Card with Strong Dark Contrast on White */}
+      <div className="relative z-10 w-full max-w-[380px] rounded-2xl shadow-xl bg-white/95 backdrop-blur-xl border border-sky-100/80 p-4 sm:p-5 my-auto">
+        <div className="text-center mb-4">
+          <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-sky-500/10 text-sky-600 mb-2">
+            <Shield className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
             {mode === 'forgot'
               ? 'Reset Password'
               : mode === 'signup'
               ? 'Create Aegis Account'
               : 'Welcome to Aegis'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5">
+          <p className="text-xs text-slate-600 mt-1 max-w-[280px] mx-auto leading-tight">
             Your personal shield against online scams and cyber fraud
           </p>
         </div>
@@ -214,15 +227,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {notice && !error && !message && (
           <div
             role="status"
-            className={`mb-4 p-3 rounded-xl border text-xs flex items-start gap-2 leading-relaxed ${
+            className={`mb-3 p-2.5 rounded-xl border text-xs flex items-start gap-2 leading-relaxed ${
               notice.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 : notice.type === 'error'
-                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300'
-                : 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-900 text-sky-700 dark:text-sky-300'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-sky-50 border-sky-200 text-sky-800'
             }`}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
             <span>{notice.text}</span>
           </div>
         )}
@@ -230,9 +243,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2 leading-relaxed"
+            className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2 leading-relaxed"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
             <span>{error}</span>
           </div>
         )}
@@ -240,21 +253,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {message && (
           <div
             role="status"
-            className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2"
+            className="mb-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2"
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
             <span>{message}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-3" noValidate>
           {mode === 'signup' && (
             <div>
-              <label htmlFor="auth-display-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label htmlFor="auth-display-name" className="block text-xs font-bold text-slate-800 mb-1">
                 Display Name
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                   <User className="w-4 h-4" />
                 </div>
                 <input
@@ -270,15 +283,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   aria-invalid={Boolean(fieldErrors.displayName)}
                   aria-describedby={fieldErrors.displayName ? 'auth-err-name' : undefined}
                   placeholder="Your name or defender alias"
-                  className={`aegis-input w-full pl-10 pr-4 py-2.5 text-sm disabled:opacity-60 ${
-                    fieldErrors.displayName
-                      ? 'border-rose-400 dark:border-rose-600'
-                      : ''
+                  className={`w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 disabled:opacity-60 shadow-xs ${
+                    fieldErrors.displayName ? 'border-rose-500' : ''
                   }`}
                 />
               </div>
               {fieldErrors.displayName && (
-                <p id="auth-err-name" className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+                <p id="auth-err-name" className="text-xs text-rose-600 mt-1">
                   {fieldErrors.displayName}
                 </p>
               )}
@@ -286,11 +297,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           <div>
-            <label htmlFor="auth-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="auth-email" className="block text-xs font-bold text-slate-800 mb-1">
               Email Address
             </label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                 <Mail className="w-4 h-4" />
               </div>
               <input
@@ -306,15 +317,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 aria-invalid={Boolean(fieldErrors.email)}
                 aria-describedby={fieldErrors.email ? 'auth-err-email' : undefined}
                 placeholder="you@domain.com"
-                className={`aegis-input w-full pl-10 pr-4 py-2.5 text-sm disabled:opacity-60 ${
-                  fieldErrors.email
-                    ? 'border-rose-400 dark:border-rose-600'
-                    : ''
+                className={`w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 disabled:opacity-60 shadow-xs ${
+                  fieldErrors.email ? 'border-rose-500' : ''
                 }`}
               />
             </div>
             {fieldErrors.email && (
-              <p id="auth-err-email" className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+              <p id="auth-err-email" className="text-xs text-rose-600 mt-1">
                 {fieldErrors.email}
               </p>
             )}
@@ -322,8 +331,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {mode !== 'forgot' && (
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="auth-password" className="block text-xs font-bold text-slate-800">
                   Password
                 </label>
                 {mode === 'login' && (
@@ -331,14 +340,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => switchMode('forgot')}
-                    className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer disabled:opacity-50"
+                    className="text-xs font-medium text-sky-600 hover:text-sky-700 hover:underline cursor-pointer disabled:opacity-50"
                   >
                     Forgot password?
                   </button>
                 )}
               </div>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
@@ -354,10 +363,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   aria-invalid={Boolean(fieldErrors.password)}
                   aria-describedby={fieldErrors.password ? 'auth-err-password' : undefined}
                   placeholder="Enter your password"
-                  className={`aegis-input w-full pl-10 pr-11 py-2.5 text-sm disabled:opacity-60 ${
-                    fieldErrors.password
-                      ? 'border-rose-400 dark:border-rose-600'
-                      : ''
+                  className={`w-full pl-9 pr-9 py-2 text-xs sm:text-sm bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 disabled:opacity-60 shadow-xs ${
+                    fieldErrors.password ? 'border-rose-500' : ''
                   }`}
                 />
                 <button
@@ -365,13 +372,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClick={() => setShowPassword((v) => !v)}
                   disabled={isSubmitting}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
               </div>
               {fieldErrors.password && (
-                <p id="auth-err-password" className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+                <p id="auth-err-password" className="text-xs text-rose-600 mt-1">
                   {fieldErrors.password}
                 </p>
               )}
@@ -381,7 +388,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full min-h-[44px] py-3 px-4 bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full min-h-[42px] py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {submittingAction === 'form' ? (
               <>
@@ -403,34 +410,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ? 'Sign In'
                     : 'Create Account'}
                 </span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-3.5 h-3.5" />
               </>
             )}
           </button>
         </form>
 
         {mode !== 'forgot' && (
-          <div className="space-y-3 mt-4">
-            <div className="relative flex py-1 items-center">
-              <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-              <span className="shrink mx-3 text-xs font-medium text-slate-500 dark:text-slate-400">or</span>
-              <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+          <div className="space-y-2 mt-3">
+            <div className="relative flex py-0.5 items-center">
+              <div className="flex-grow border-t border-slate-200" />
+              <span className="shrink mx-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">or</span>
+              <div className="flex-grow border-t border-slate-200" />
             </div>
 
             <button
               type="button"
               onClick={handleGoogleSignIn}
               disabled={isSubmitting}
-              className="w-full min-h-[44px] py-2.5 px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 font-semibold text-sm rounded-xl border border-slate-200 dark:border-slate-700 transition-colors flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full min-h-[40px] py-2 px-3 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm rounded-xl border border-slate-300 shadow-xs transition-colors flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submittingAction === 'google' ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>Connecting to Google...</span>
                 </>
               ) : (
                 <>
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
                       fill="#4285F4"
                       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -457,21 +464,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               onClick={handleDemoGuest}
               disabled={isSubmitting}
-              className="w-full min-h-[44px] py-2.5 px-4 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-semibold text-sm rounded-xl border border-amber-500/30 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full min-h-[38px] py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs sm:text-sm rounded-xl border border-amber-300 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Sparkles className="w-4 h-4 text-amber-500" />
+              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
               <span>Explore as Demo Guest</span>
             </button>
           </div>
         )}
 
-        <div className="mt-6 text-center text-xs text-slate-600 dark:text-slate-400">
+        <div className="mt-3 text-center text-xs text-slate-600">
           {mode === 'forgot' ? (
             <button
               type="button"
               disabled={isSubmitting}
               onClick={() => switchMode('login')}
-              className="text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+              className="text-sky-600 font-semibold hover:underline cursor-pointer"
             >
               Back to sign in
             </button>
@@ -482,7 +489,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => switchMode('signup')}
-                className="text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                className="text-sky-600 font-semibold hover:underline cursor-pointer"
               >
                 Sign up
               </button>
@@ -494,7 +501,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => switchMode('login')}
-                className="text-sky-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                className="text-sky-600 font-semibold hover:underline cursor-pointer"
               >
                 Sign in
               </button>

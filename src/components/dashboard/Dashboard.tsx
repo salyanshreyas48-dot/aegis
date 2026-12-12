@@ -394,6 +394,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
     <div className="aegis-fade-in space-y-6 pb-12">
       {/* 1. Greeting Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sky-600 via-blue-700 to-indigo-800 text-white p-6 sm:p-8 lg:p-10 shadow-lg">
+        <div className="absolute inset-0 z-0 opacity-25 pointer-events-none">
+          <img
+            src="/images/dashboard_banner.svg"
+            alt="Aegis cybersecurity security command center banner illustration"
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        </div>
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-semibold text-sky-100">

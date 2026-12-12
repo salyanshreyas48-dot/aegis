@@ -439,8 +439,16 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   return (
     <div className="aegis-fade-in space-y-6 pb-16">
       {/* Header Banner */}
-      <div className="aegis-card p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+      <div className="relative overflow-hidden aegis-card p-6 sm:p-8">
+        <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
+          <img
+            src="/images/community_banner.svg"
+            alt="Community scam reporting and network defense banner illustration"
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-600 dark:text-sky-400">
               <MessageSquareWarning className="w-4 h-4" />

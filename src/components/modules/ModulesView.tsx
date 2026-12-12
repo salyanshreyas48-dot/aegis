@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
+import { getModuleImage } from '../../utils/moduleImages';
 import {
   ToastBanner,
   ErrorStateCard,
@@ -382,6 +383,24 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
         {/* Module Header + Progress Bar */}
         <section className="aegis-card p-6 sm:p-8 space-y-5">
+          {/* Module Cover Image Banner */}
+          {(() => {
+            const modImg = getModuleImage(selectedModule.scamType || selectedModule.id);
+            return (
+              <div className="relative w-full h-40 sm:h-48 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xs mb-4">
+                <img
+                  src={modImg.src}
+                  alt={modImg.alt}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent flex items-end p-4">
+                  <span className="text-xs font-bold text-sky-200 uppercase tracking-widest">{modImg.categoryTheme}</span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1071,6 +1090,24 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   }`}
                 >
                   <div>
+                    {/* Module Card Thumbnail Image */}
+                    {(() => {
+                      const modImg = getModuleImage(mod.scamType || mod.id);
+                      return (
+                        <div className="relative w-full h-32 rounded-xl overflow-hidden mb-4 border border-slate-200/80 dark:border-slate-800/80 shadow-xs">
+                          <img
+                            src={modImg.src}
+                            alt={modImg.alt}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent flex items-end p-2.5">
+                            <span className="text-[10px] font-bold text-sky-200 uppercase tracking-widest">{modImg.categoryTheme}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     <div className="flex items-center justify-between gap-2 mb-3 text-xs">
                       <span className="font-bold text-sky-600 dark:text-sky-400">
                         Module {mod.id.replace('mod-', '')}

@@ -1941,6 +1941,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <span>Delete Account</span>
                 </button>
               </div>
+
+              {/* Image Credits Section */}
+              <div className="aegis-panel-muted p-5 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Image Credits &amp; Licensing</span>
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Aegis uses optimized local photography and security illustrations for privacy, zero hotlinking, and fast load times.
+                </p>
+                <ul className="text-xs space-y-2.5 text-slate-700 dark:text-slate-300 pt-1 border-t border-slate-200 dark:border-slate-800">
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="font-semibold">Login Page Background (login-bg.webp)</span>
+                    <span className="text-slate-500 dark:text-slate-400">Photo by ergonofis · Source: Unsplash · License: Unsplash Free-to-Use (Commercial &amp; Personal)</span>
+                  </li>
+                  <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="font-semibold">Module &amp; Onboarding Illustrations</span>
+                    <span className="text-slate-500 dark:text-slate-400">Source: Local Aegis Asset Collection · License: CC0 / Apache-2.0</span>
+                  </li>
+                </ul>
+              </div>
             </div>
           )}
         </div>

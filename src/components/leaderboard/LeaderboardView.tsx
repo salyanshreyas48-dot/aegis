@@ -311,25 +311,34 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       )}
 
       {/* Header & Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-            <span className="font-semibold text-sky-600 dark:text-sky-400">Week {currentWeekId}</span>
-            <span aria-hidden="true">·</span>
-            <span>{weekDateRange} (Mon–Sun)</span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              Resets Monday in {resetCountdown}
-            </span>
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-            Weekly Leaderboard
-          </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
-            Top 10 defenders ranked by weekly XP, average score, lessons completed, and active streak.
-          </p>
+      <div className="relative overflow-hidden aegis-card p-6 sm:p-8">
+        <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
+          <img
+            src="/images/leaderboard_banner.svg"
+            alt="Weekly leaderboard champions trophy banner illustration"
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
         </div>
+        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
+              <span className="font-semibold text-sky-600 dark:text-sky-400">Week {currentWeekId}</span>
+              <span aria-hidden="true">·</span>
+              <span>{weekDateRange} (Mon–Sun)</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                Resets Monday in {resetCountdown}
+              </span>
+            </div>
+            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+              Weekly Leaderboard
+            </h1>
+            <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
+              Top 10 defenders ranked by weekly XP, average score, lessons completed, and active streak.
+            </p>
+          </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div
@@ -374,6 +383,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             <span className="hidden sm:inline">{refreshing ? 'Updating...' : 'Refresh'}</span>
           </button>
         </div>
+      </div>
       </div>
 
       {/* Error State Banner with Retry */}
