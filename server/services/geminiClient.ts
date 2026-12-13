@@ -4,12 +4,31 @@
  */
 
 import type { GenerateContentConfig, GenerateContentResponse } from '@google/genai';
-import { ai } from '../config/env.ts';
+import { getAiClient, getGeminiApiKey, isGeminiKeyPresent } from '../config/env.ts';
 
-export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
-export const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_PRIMARY_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_FALLBACK_GEMINI_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite',
+] as const;
+
+const PREFERRED_TEXT_MODEL_ORDER = [
+  'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash',
+  'gemini-3.8-flash',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+];
+
+const EXCLUDED_MODEL_PATTERNS =
+  /gemini-1\.|gemini-2\.0|gemini-2\.5|^gemini-pro$|embedding|imagen|veo|tts|transcribe|audio|image|live|lyria|genie|omni|nano-banana|antigravity|robotics|computer-use|deep-research|aqa|gemma/i;
+
 export const GEMINI_TIMEOUT_MS = 20_000;
-export const GEMINI_MAX_RETRIES = 2; // up to 3 total attempts (initial + 2 retries)
+export const GEMINI_MAX_RETRIES = 2; // up to 3 total attempts on primary model for transient errors
 export const CIRCUIT_FAILURE_THRESHOLD = 3;
 export const CIRCUIT_COOLDOWN_MS = 60_000;
 
@@ -20,6 +39,8 @@ export type GeminiFailureCode =
   | 'AI_UPSTREAM_UNAVAILABLE'
   | 'AI_NETWORK_ERROR'
   | 'AI_NOT_CONFIGURED'
+  | 'AI_CONFIG_ERROR'
+  | 'AI_MODEL_NOT_FOUND'
   | 'AI_BAD_RESPONSE';
 
 export interface GeminiCallSuccess {
@@ -42,10 +63,328 @@ interface ClassifiedError {
   status?: number;
   retryable: boolean;
   tryFallbackModel: boolean;
+  countsTowardBreaker: boolean;
   retryAfterSec?: number;
 }
 
-// In-memory circuit breaker state (resets on healthy response)
+// Active model chain resolved at startup (and refreshable if ListModels was unreachable at boot)
+let activePrimaryModel: string = DEFAULT_PRIMARY_GEMINI_MODEL;
+let activeFallbackModels: string[] = [...DEFAULT_FALLBACK_GEMINI_MODELS];
+let modelResolutionSource: 'default' | 'list_models' = 'default';
+let resolvedForApiKey = '';
+
+export function getActiveModelConfig(): {
+  primaryModel: string;
+  fallbackModels: string[];
+  modelChain: string[];
+  source: 'default' | 'list_models';
+} {
+  const modelChain = Array.from(new Set([activePrimaryModel, ...activeFallbackModels].filter(Boolean)));
+  return {
+    primaryModel: modelChain[0] || DEFAULT_PRIMARY_GEMINI_MODEL,
+    fallbackModels: modelChain.slice(1, 3),
+    modelChain: modelChain.slice(0, 3),
+    source: modelResolutionSource,
+  };
+}
+
+function scrubSecret(text: string, secret?: string): string {
+  if (!text) return '';
+  let clean = text;
+  if (secret && secret.length >= 6) {
+    clean = clean.split(secret).join('[REDACTED]');
+  }
+  return clean.replace(/AIza[0-9A-Za-z\-_]{16,}/g, '[REDACTED]');
+}
+
+function isEligibleTextModelId(modelId: string): boolean {
+  if (!modelId || !modelId.toLowerCase().startsWith('gemini')) return false;
+  return !EXCLUDED_MODEL_PATTERNS.test(modelId);
+}
+
+export interface ListModelsOutcome {
+  ok: boolean;
+  httpStatus: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  generateContentModels: string[];
+  eligibleTextModels: string[];
+}
+
+export async function fetchListModels(): Promise<ListModelsOutcome> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      httpStatus: null,
+      errorCode: 'AI_NOT_CONFIGURED',
+      errorMessage: 'GEMINI_API_KEY is not set in server environment.',
+      generateContentModels: [],
+      eligibleTextModels: [],
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': apiKey,
+        'User-Agent': 'aistudio-build',
+      },
+      signal: controller.signal,
+    });
+
+    const data: any = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        httpStatus: res.status,
+        errorCode: String(data?.error?.status || `HTTP_${res.status}`),
+        errorMessage: scrubSecret(String(data?.error?.message || res.statusText || 'ListModels failed'), apiKey),
+        generateContentModels: [],
+        eligibleTextModels: [],
+      };
+    }
+
+    const rawModels: any[] = Array.isArray(data?.models) ? data.models : [];
+    const generateContentModels = rawModels
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => String(m?.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+
+    const eligibleTextModels = generateContentModels.filter(isEligibleTextModelId);
+
+    return {
+      ok: true,
+      httpStatus: res.status,
+      errorCode: null,
+      errorMessage: null,
+      generateContentModels,
+      eligibleTextModels,
+    };
+  } catch (err: any) {
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      ok: false,
+      httpStatus: isTimeout ? 504 : null,
+      errorCode: isTimeout ? 'AI_TIMEOUT' : String(err?.code || 'NETWORK_ERROR'),
+      errorMessage: scrubSecret(String(err?.message || 'Failed to reach ListModels endpoint'), apiKey),
+      generateContentModels: [],
+      eligibleTextModels: [],
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function selectModelChainFromList(eligibleTextModels: string[]): {
+  primaryModel: string;
+  fallbackModels: string[];
+} {
+  const availableSet = new Set(eligibleTextModels);
+  const picked: string[] = [];
+
+  const envOverride = String(process.env.GEMINI_MODEL || '').trim().replace(/^models\//, '');
+  if (envOverride && availableSet.has(envOverride)) {
+    picked.push(envOverride);
+  }
+
+  for (const candidate of PREFERRED_TEXT_MODEL_ORDER) {
+    if (availableSet.has(candidate) && !picked.includes(candidate)) {
+      picked.push(candidate);
+    }
+    if (picked.length >= 3) break;
+  }
+
+  for (const modelId of eligibleTextModels) {
+    if (!picked.includes(modelId)) {
+      picked.push(modelId);
+    }
+    if (picked.length >= 3) break;
+  }
+
+  if (picked.length === 0) {
+    return {
+      primaryModel: DEFAULT_PRIMARY_GEMINI_MODEL,
+      fallbackModels: [...DEFAULT_FALLBACK_GEMINI_MODELS],
+    };
+  }
+
+  const primaryModel = picked[0];
+  const fallbacks = picked.slice(1, 3);
+  if (fallbacks.length < 2) {
+    for (const def of DEFAULT_FALLBACK_GEMINI_MODELS) {
+      if (def !== primaryModel && !fallbacks.includes(def)) {
+        fallbacks.push(def);
+      }
+      if (fallbacks.length >= 2) break;
+    }
+  }
+
+  return {
+    primaryModel,
+    fallbackModels: fallbacks.slice(0, 2),
+  };
+}
+
+export async function resolveModelsFromKeyIfNeeded(force = false): Promise<void> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    modelResolutionSource = 'default';
+    resolvedForApiKey = '';
+    return;
+  }
+  if (!force && resolvedForApiKey === apiKey) {
+    return;
+  }
+
+  const listResult = await fetchListModels();
+  if (listResult.ok && listResult.eligibleTextModels.length > 0) {
+    const selected = selectModelChainFromList(listResult.eligibleTextModels);
+    activePrimaryModel = selected.primaryModel;
+    activeFallbackModels = selected.fallbackModels;
+    modelResolutionSource = 'list_models';
+    resolvedForApiKey = apiKey;
+  } else if (!listResult.ok) {
+    console.warn(
+      '[gemini-list-models]',
+      JSON.stringify({
+        httpStatus: listResult.httpStatus,
+        errorCode: listResult.errorCode,
+      })
+    );
+  }
+}
+
+export async function initializeGeminiStartup(): Promise<void> {
+  const keyPresent = isGeminiKeyPresent();
+  if (keyPresent) {
+    await resolveModelsFromKeyIfNeeded(true);
+  }
+  const { primaryModel, fallbackModels, source } = getActiveModelConfig();
+  console.log(
+    `[aegis-ai-startup] keyPresent=${keyPresent} activeModel=${primaryModel} fallbackModels=${fallbackModels.join(',')} source=${source}`
+  );
+}
+
+export interface DiagnosticModelProbe {
+  model: string;
+  ok: boolean;
+  httpStatus: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
+export interface GeminiDiagnosticReport {
+  keyPresent: boolean;
+  nodeEnv: string;
+  activeModel: string;
+  fallbackModels: string[];
+  resolutionSource: 'default' | 'list_models';
+  listModels: ListModelsOutcome;
+  configuredModelProbes: DiagnosticModelProbe[];
+}
+
+async function probeSingleModelRest(model: string, apiKey: string): Promise<DiagnosticModelProbe> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'User-Agent': 'aistudio-build',
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+        generationConfig: { maxOutputTokens: 8 },
+      }),
+      signal: controller.signal,
+    });
+
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        model,
+        ok: false,
+        httpStatus: res.status,
+        errorCode: String(data?.error?.status || `HTTP_${res.status}`),
+        errorMessage: scrubSecret(String(data?.error?.message || res.statusText || 'Request failed'), apiKey),
+      };
+    }
+
+    return {
+      model,
+      ok: true,
+      httpStatus: res.status,
+      errorCode: null,
+      errorMessage: null,
+    };
+  } catch (err: any) {
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      model,
+      ok: false,
+      httpStatus: isTimeout ? 504 : null,
+      errorCode: isTimeout ? 'AI_TIMEOUT' : String(err?.code || 'NETWORK_ERROR'),
+      errorMessage: scrubSecret(String(err?.message || 'Probe failed'), apiKey),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function runGeminiDiagnostic(): Promise<GeminiDiagnosticReport> {
+  const keyPresent = isGeminiKeyPresent();
+  const apiKey = getGeminiApiKey();
+
+  if (keyPresent) {
+    await resolveModelsFromKeyIfNeeded(true);
+  }
+
+  const { primaryModel, fallbackModels, modelChain, source } = getActiveModelConfig();
+  const listModels = await fetchListModels();
+
+  const configuredModelProbes: DiagnosticModelProbe[] = [];
+  if (keyPresent) {
+    for (const model of modelChain) {
+      configuredModelProbes.push(await probeSingleModelRest(model, apiKey));
+    }
+  } else {
+    for (const model of modelChain) {
+      configuredModelProbes.push({
+        model,
+        ok: false,
+        httpStatus: null,
+        errorCode: 'AI_NOT_CONFIGURED',
+        errorMessage: 'GEMINI_API_KEY is not set in server environment.',
+      });
+    }
+  }
+
+  return {
+    keyPresent,
+    nodeEnv: process.env.NODE_ENV || 'development',
+    activeModel: primaryModel,
+    fallbackModels,
+    resolutionSource: source,
+    listModels,
+    configuredModelProbes,
+  };
+}
+
+// In-memory circuit breaker state (opens ONLY on 429, 5xx, timeouts, or network errors)
 let consecutiveFailures = 0;
 let circuitOpenUntil = 0;
 let halfOpenProbeInFlight = false;
@@ -120,7 +459,6 @@ export function parseRetryAfterSec(raw: unknown): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
 
-  // Numeric seconds (e.g., "30" or "30s")
   const secMatch = trimmed.match(/^(\d+(?:\.\d+)?)s?$/i);
   if (secMatch) {
     const parsed = Number(secMatch[1]);
@@ -129,7 +467,6 @@ export function parseRetryAfterSec(raw: unknown): number | undefined {
     }
   }
 
-  // HTTP-date format
   const dateMs = Date.parse(trimmed);
   if (!Number.isNaN(dateMs)) {
     const deltaSec = Math.ceil((dateMs - Date.now()) / 1000);
@@ -153,7 +490,6 @@ function extractRetryAfterFromError(err: any): number | undefined {
     return parseRetryAfterSec(err.retryAfterSec);
   }
 
-  // Google API RetryInfo detail check (if present without exposing prompt text)
   const details = Array.isArray(err?.details) ? err.details : [];
   for (const detail of details) {
     if (detail?.retryDelay) {
@@ -190,6 +526,7 @@ function classifyGeminiError(err: any): ClassifiedError {
       status: 504,
       retryable: true,
       tryFallbackModel: true,
+      countsTowardBreaker: true,
       retryAfterSec,
     };
   }
@@ -200,6 +537,7 @@ function classifyGeminiError(err: any): ClassifiedError {
       status: 429,
       retryable: true,
       tryFallbackModel: true,
+      countsTowardBreaker: true,
       retryAfterSec: retryAfterSec || 30,
     };
   }
@@ -210,6 +548,7 @@ function classifyGeminiError(err: any): ClassifiedError {
       status,
       retryable: true,
       tryFallbackModel: true,
+      countsTowardBreaker: true,
       retryAfterSec,
     };
   }
@@ -231,6 +570,7 @@ function classifyGeminiError(err: any): ClassifiedError {
       status: 503,
       retryable: true,
       tryFallbackModel: true,
+      countsTowardBreaker: true,
       retryAfterSec,
     };
   }
@@ -241,29 +581,53 @@ function classifyGeminiError(err: any): ClassifiedError {
       status: 502,
       retryable: true,
       tryFallbackModel: true,
+      countsTowardBreaker: false,
       retryAfterSec,
     };
   }
 
-  // Non-retryable auth/permission failures shouldn't waste retries
-  if (status === 401 || status === 403 || /api key not valid/i.test(rawMsg)) {
+  // Configuration errors (invalid key, 400, 401, 403, 404) must NEVER trip the circuit breaker
+  if (/api key not valid|api_key_invalid|invalid api key/i.test(rawMsg) || status === 401) {
     return {
       code: 'AI_NOT_CONFIGURED',
       status: status || 401,
       retryable: false,
       tryFallbackModel: false,
+      countsTowardBreaker: false,
+      retryAfterSec: 60,
+    };
+  }
+
+  if (status === 400 || status === 403) {
+    return {
+      code: 'AI_CONFIG_ERROR',
+      status,
+      retryable: false,
+      tryFallbackModel: false,
+      countsTowardBreaker: false,
       retryAfterSec: 60,
     };
   }
 
   if (status === 404) {
-    // Model unavailable -> try fallback model right away
     return {
-      code: 'AI_UPSTREAM_UNAVAILABLE',
+      code: 'AI_MODEL_NOT_FOUND',
       status: 404,
       retryable: false,
       tryFallbackModel: true,
-      retryAfterSec,
+      countsTowardBreaker: false,
+      retryAfterSec: 60,
+    };
+  }
+
+  if (status && status >= 400 && status < 500) {
+    return {
+      code: 'AI_CONFIG_ERROR',
+      status,
+      retryable: false,
+      tryFallbackModel: false,
+      countsTowardBreaker: false,
+      retryAfterSec: 60,
     };
   }
 
@@ -272,6 +636,7 @@ function classifyGeminiError(err: any): ClassifiedError {
     status: status || 503,
     retryable: false,
     tryFallbackModel: true,
+    countsTowardBreaker: true,
     retryAfterSec,
   };
 }
@@ -284,7 +649,7 @@ function logSafeGeminiError(details: {
   code: GeminiFailureCode;
   status?: number;
   retryAfterSec?: number;
-  phase: 'retry' | 'fallback_model' | 'give_up' | 'circuit_skip';
+  phase: 'retry' | 'fallback_model' | 'give_up' | 'circuit_skip' | 'config_error';
 }): void {
   console.warn('[gemini-resilience]', JSON.stringify(details));
 }
@@ -321,7 +686,7 @@ async function callSingleGeminiAttempt(params: {
   });
 
   try {
-    const sdkCall = ai.models.generateContent({
+    const sdkCall = getAiClient().models.generateContent({
       model: params.model,
       contents: params.contents,
       config: {
@@ -346,6 +711,8 @@ async function callSingleGeminiAttempt(params: {
   }
 }
 
+let loggedMissingKeyOnce = false;
+
 export async function callGeminiWithResilience(params: {
   operation: string;
   contents: string;
@@ -353,17 +720,25 @@ export async function callGeminiWithResilience(params: {
 }): Promise<GeminiCallResult> {
   const { operation, contents, config } = params;
 
-  if (!process.env.GEMINI_API_KEY?.trim()) {
-    logSafeGeminiError({
-      operation,
-      model: PRIMARY_GEMINI_MODEL,
-      attempt: 0,
-      code: 'AI_NOT_CONFIGURED',
-      retryAfterSec: 60,
-      phase: 'give_up',
-    });
+  if (!isGeminiKeyPresent()) {
+    const { primaryModel } = getActiveModelConfig();
+    if (!loggedMissingKeyOnce) {
+      loggedMissingKeyOnce = true;
+      console.log(
+        '[aegis-ai-fallback]',
+        JSON.stringify({
+          operation,
+          model: primaryModel,
+          code: 'AI_NOT_CONFIGURED',
+          mode: 'basic_fallback',
+        })
+      );
+    }
     return { ok: false, code: 'AI_NOT_CONFIGURED', retryAfterSec: 60 };
   }
+
+  await resolveModelsFromKeyIfNeeded(false);
+  const { primaryModel, fallbackModels } = getActiveModelConfig();
 
   const now = Date.now();
   const isHalfOpenWindow = circuitOpenUntil > 0 && now >= circuitOpenUntil;
@@ -375,7 +750,7 @@ export async function callGeminiWithResilience(params: {
         : 15;
     logSafeGeminiError({
       operation,
-      model: PRIMARY_GEMINI_MODEL,
+      model: primaryModel,
       attempt: 0,
       code: 'AI_CIRCUIT_OPEN',
       retryAfterSec: remainingSec,
@@ -397,35 +772,49 @@ export async function callGeminiWithResilience(params: {
     code: 'AI_UPSTREAM_UNAVAILABLE',
     retryable: false,
     tryFallbackModel: true,
+    countsTowardBreaker: true,
   };
 
   try {
-    // 1. Primary model with up to 2 retries (max 3 attempts)
+    // 1. Primary model with fast failover to fallback models on timeouts or rate limits
     for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt++) {
       try {
         const response = await callSingleGeminiAttempt({
-          model: PRIMARY_GEMINI_MODEL,
+          model: primaryModel,
           contents,
           config,
         });
         recordSuccess();
-        return { ok: true, response, modelUsed: PRIMARY_GEMINI_MODEL };
+        return { ok: true, response, modelUsed: primaryModel };
       } catch (err) {
         lastClassified = classifyGeminiError(err);
 
-        // If Retry-After asks to wait > 5s, skip inline sleeping and immediately try fallback model
         const longRetryWait = Boolean(lastClassified.retryAfterSec && lastClassified.retryAfterSec > 5);
+        const shouldFailOverImmediately =
+          fallbackModels.length > 0 &&
+          (lastClassified.code === 'AI_TIMEOUT' ||
+            lastClassified.code === 'AI_RATE_LIMITED' ||
+            lastClassified.code === 'AI_MODEL_NOT_FOUND');
         const canRetryPrimary =
-          lastClassified.retryable && attempt < GEMINI_MAX_RETRIES && !longRetryWait;
+          lastClassified.retryable &&
+          attempt < GEMINI_MAX_RETRIES &&
+          !longRetryWait &&
+          !shouldFailOverImmediately;
 
         logSafeGeminiError({
           operation,
-          model: PRIMARY_GEMINI_MODEL,
+          model: primaryModel,
           attempt: attempt + 1,
           code: lastClassified.code,
           status: lastClassified.status,
           retryAfterSec: lastClassified.retryAfterSec,
-          phase: canRetryPrimary ? 'retry' : 'fallback_model',
+          phase: canRetryPrimary
+            ? 'retry'
+            : lastClassified.tryFallbackModel && fallbackModels.length > 0
+            ? 'fallback_model'
+            : lastClassified.countsTowardBreaker
+            ? 'give_up'
+            : 'config_error',
         });
 
         if (!canRetryPrimary) {
@@ -437,37 +826,58 @@ export async function callGeminiWithResilience(params: {
       }
     }
 
-    // 2. Try Flash-Lite fallback model before giving up (unless non-retryable auth failure)
+    // 2. Fallback chain of up to two valid models (when failure is eligible for fallback)
     if (lastClassified.tryFallbackModel) {
-      try {
-        const fallbackResponse = await callSingleGeminiAttempt({
-          model: FALLBACK_GEMINI_MODEL,
-          contents,
-          config,
-        });
-        recordSuccess();
-        return { ok: true, response: fallbackResponse, modelUsed: FALLBACK_GEMINI_MODEL };
-      } catch (fallbackErr) {
-        lastClassified = classifyGeminiError(fallbackErr);
-        logSafeGeminiError({
-          operation,
-          model: FALLBACK_GEMINI_MODEL,
-          attempt: 1,
-          code: lastClassified.code,
-          status: lastClassified.status,
-          retryAfterSec: lastClassified.retryAfterSec,
-          phase: 'give_up',
-        });
+      for (let idx = 0; idx < fallbackModels.length; idx++) {
+        const fallbackModel = fallbackModels[idx];
+        try {
+          const fallbackResponse = await callSingleGeminiAttempt({
+            model: fallbackModel,
+            contents,
+            config,
+          });
+          recordSuccess();
+          return { ok: true, response: fallbackResponse, modelUsed: fallbackModel };
+        } catch (fallbackErr) {
+          lastClassified = classifyGeminiError(fallbackErr);
+          const hasNextFallback = lastClassified.tryFallbackModel && idx < fallbackModels.length - 1;
+          logSafeGeminiError({
+            operation,
+            model: fallbackModel,
+            attempt: idx + 1,
+            code: lastClassified.code,
+            status: lastClassified.status,
+            retryAfterSec: lastClassified.retryAfterSec,
+            phase: hasNextFallback
+              ? 'fallback_model'
+              : lastClassified.countsTowardBreaker
+              ? 'give_up'
+              : 'config_error',
+          });
+          if (!lastClassified.tryFallbackModel) {
+            break;
+          }
+        }
       }
     }
 
-    // 3. Record failure toward 60s circuit breaker cooldown
-    const retryAfterSec = recordFailure(isHalfOpenWindow, lastClassified.retryAfterSec);
+    // 3. Open circuit breaker ONLY for 429, 5xx, timeouts, or network errors.
+    //    Configuration errors (invalid key, 400, 403, 404) and AI_BAD_RESPONSE never count toward the breaker.
+    if (lastClassified.countsTowardBreaker) {
+      const retryAfterSec = recordFailure(isHalfOpenWindow, lastClassified.retryAfterSec);
+      return {
+        ok: false,
+        code: lastClassified.code,
+        status: lastClassified.status,
+        retryAfterSec,
+      };
+    }
+
     return {
       ok: false,
       code: lastClassified.code,
       status: lastClassified.status,
-      retryAfterSec,
+      retryAfterSec: lastClassified.retryAfterSec || 60,
     };
   } finally {
     if (isHalfOpenWindow) {

@@ -192,7 +192,7 @@ export default function App() {
       />
 
       <div className="lg:pl-64 min-h-[calc(100vh-4rem)]">
-        <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-12 focus:outline-none">
+        <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12 focus:outline-none">
           {session.sessionError && (
             <div className="mb-6">
               <ErrorStateCard
@@ -319,6 +319,8 @@ export default function App() {
                 currentUser={session.user}
                 userCategory={session.userStats.category}
                 onNavigate={navigation.handleSafeNavigate}
+                onBack={navigation.handleBackFromPublicProfile}
+                backTarget={navigation.publicProfileBackTarget}
                 onSelectScamModule={(scamType) => {
                   const matchedMod = session.modules.find((m) => m.scamType === scamType);
                   if (matchedMod) {

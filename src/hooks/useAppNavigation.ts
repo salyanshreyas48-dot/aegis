@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   VIEW_TITLES,
   getInitialViewFromUrl,
@@ -32,9 +32,20 @@ export function useAppNavigation(params: {
   const [publicProfileUid, setPublicProfileUid] = useState<string | null>(() => {
     return getInitialViewFromUrl().profileUid;
   });
+  const [publicProfileBackTarget, setPublicProfileBackTarget] = useState<string>(() => {
+    if (typeof window !== 'undefined' && typeof window.history.state?.fromView === 'string') {
+      return window.history.state.fromView;
+    }
+    return 'leaderboard';
+  });
   const [notFoundPath, setNotFoundPath] = useState<string>(() => getPathSlug());
   const [profileDirty, setProfileDirty] = useState(false);
   const [pendingNavView, setPendingNavView] = useState<string | null>(null);
+  const currentViewRef = useRef<AppView>(currentView);
+
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
 
   // Sync accessible document title per screen
   useEffect(() => {
@@ -87,9 +98,18 @@ export function useAppNavigation(params: {
       sessionStorage.removeItem('aegis_intended_route');
       const profileUid = parseProfileUidFromPath(intended);
       if (profileUid) {
+        const preservedFromView =
+          typeof window.history.state?.fromView === 'string'
+            ? window.history.state.fromView
+            : undefined;
         setCurrentView('public-profile');
         setPublicProfileUid(profileUid);
-        window.history.replaceState({ view: 'public-profile', uid: profileUid }, '', `/${intended}`);
+        setPublicProfileBackTarget(preservedFromView || 'leaderboard');
+        window.history.replaceState(
+          { view: 'public-profile', uid: profileUid, ...(preservedFromView ? { fromView: preservedFromView } : {}) },
+          '',
+          `/${intended}`
+        );
         return;
       }
       setCurrentView(intended as AppView);
@@ -126,7 +146,7 @@ export function useAppNavigation(params: {
   }, [authLoading, user, needCategorySelection, currentView, publicProfileUid, setAuthNotice]);
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       if (authLoading || !user || needCategorySelection) return;
       const slug = getPathSlug();
       if (!slug) {
@@ -144,6 +164,8 @@ export function useAppNavigation(params: {
         }
         setCurrentView('public-profile');
         setPublicProfileUid(profileUid);
+        const stateFromView = (event.state as { fromView?: unknown } | null)?.fromView;
+        setPublicProfileBackTarget(typeof stateFromView === 'string' ? stateFromView : 'leaderboard');
         return;
       }
 
@@ -168,11 +190,25 @@ export function useAppNavigation(params: {
   const navigateToView = useCallback((nextView: string) => {
     const profileUid = parseProfileUidFromPath(nextView);
     if (profileUid) {
+      const originView =
+        currentViewRef.current &&
+        currentViewRef.current !== 'public-profile' &&
+        currentViewRef.current !== 'not-found'
+          ? currentViewRef.current
+          : typeof window !== 'undefined' && typeof window.history.state?.fromView === 'string'
+          ? window.history.state.fromView
+          : 'leaderboard';
+      setPublicProfileBackTarget(originView);
       setCurrentView('public-profile');
       setPublicProfileUid(profileUid);
       if (window.location.pathname !== `/profile/${profileUid}`) {
-        window.history.pushState({ view: 'public-profile', uid: profileUid }, '', `/profile/${profileUid}`);
+        window.history.pushState(
+          { view: 'public-profile', uid: profileUid, fromView: originView },
+          '',
+          `/profile/${profileUid}`
+        );
       }
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
 
@@ -182,6 +218,7 @@ export function useAppNavigation(params: {
       if (window.location.pathname !== '/profile') {
         window.history.pushState({ view: 'profile' }, '', '/profile');
       }
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
 
@@ -191,6 +228,7 @@ export function useAppNavigation(params: {
     if (window.location.pathname !== `/${safeTarget}`) {
       window.history.pushState({ view: safeTarget }, '', `/${safeTarget}`);
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const handleSafeNavigate = useCallback(
@@ -204,11 +242,30 @@ export function useAppNavigation(params: {
     [currentView, profileDirty, navigateToView]
   );
 
+  const handleBackFromPublicProfile = useCallback(() => {
+    const historyFromView =
+      typeof window !== 'undefined' ? window.history.state?.fromView : undefined;
+    if (
+      typeof historyFromView === 'string' &&
+      historyFromView !== 'public-profile' &&
+      window.history.length > 1
+    ) {
+      window.history.back();
+      return;
+    }
+    const target =
+      publicProfileBackTarget && publicProfileBackTarget !== 'public-profile'
+        ? publicProfileBackTarget
+        : 'leaderboard';
+    navigateToView(target);
+  }, [publicProfileBackTarget, navigateToView]);
+
   return {
     currentView,
     setCurrentView,
     publicProfileUid,
     setPublicProfileUid,
+    publicProfileBackTarget,
     notFoundPath,
     profileDirty,
     setProfileDirty,
@@ -216,5 +273,6 @@ export function useAppNavigation(params: {
     setPendingNavView,
     navigateToView,
     handleSafeNavigate,
+    handleBackFromPublicProfile,
   };
 }

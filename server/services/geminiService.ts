@@ -16,6 +16,7 @@ import {
   pickUnseenDailyScenario,
   pickUnseenWeeklyScenario,
 } from '../data/challenges.ts';
+import type { GenerateContentConfig } from '@google/genai';
 import { callGeminiWithResilience } from './geminiClient.ts';
 
 export function extractJsonObject(raw: string): any {
@@ -26,6 +27,60 @@ export function extractJsonObject(raw: string): any {
     .replace(/```$/i, '')
     .trim();
   return JSON.parse(cleaned || '{}');
+}
+
+async function callGeminiJsonWithRetryOnce<T>(params: {
+  operation: string;
+  contents: string;
+  config: GenerateContentConfig;
+  parseAndValidate: (rawText: string) => T;
+}): Promise<
+  | { ok: true; data: T }
+  | { ok: false; code: string; retryAfterSec: number }
+> {
+  const { operation, contents, config, parseAndValidate } = params;
+
+  for (let jsonAttempt = 0; jsonAttempt < 2; jsonAttempt++) {
+    const attemptContents =
+      jsonAttempt === 0
+        ? contents
+        : `${contents}\n\nIMPORTANT: Return strictly valid JSON matching the requested schema with no extra prose.`;
+
+    const callResult = await callGeminiWithResilience({
+      operation,
+      contents: attemptContents,
+      config,
+    });
+
+    if (!callResult.ok) {
+      return {
+        ok: false,
+        code: callResult.code,
+        retryAfterSec: callResult.retryAfterSec,
+      };
+    }
+
+    try {
+      const data = parseAndValidate(callResult.response.text || '');
+      return { ok: true, data };
+    } catch {
+      console.warn(
+        '[gemini-resilience]',
+        JSON.stringify({
+          operation,
+          model: callResult.modelUsed,
+          code: 'AI_BAD_RESPONSE',
+          phase: jsonAttempt === 0 ? 'malformed_json_retry' : 'give_up',
+        })
+      );
+    }
+  }
+
+  return {
+    ok: false,
+    code: 'AI_BAD_RESPONSE',
+    retryAfterSec: 30,
+  };
 }
 
 export async function evaluateScenarioResponse(params: {
@@ -85,7 +140,7 @@ Provide your evaluation in strict JSON format matching this schema:
 Scenario: ${scenarioPrompt}
 User's Response: ${userAnswer}`;
 
-  const callResult = await callGeminiWithResilience({
+  const outcome = await callGeminiJsonWithRetryOnce({
     operation: 'evaluateScenario',
     contents: prompt,
     config: {
@@ -103,46 +158,40 @@ User's Response: ${userAnswer}`;
         required: ['score', 'whatTheyDidRight', 'whatToImprove', 'feedback', 'xpAwarded'],
       },
     },
+    parseAndValidate: (rawText) => {
+      const parsed = extractJsonObject(rawText || '{}');
+      if (
+        typeof parsed.score !== 'number' &&
+        !parsed.feedback &&
+        !parsed.whatTheyDidRight
+      ) {
+        throw new Error('Malformed evaluation JSON');
+      }
+      const clampedScore = Math.min(100, Math.max(0, Math.round(Number(parsed.score ?? 75))));
+      const clampedXp = Math.min(150, Math.max(1, Math.round(Number(parsed.xpAwarded ?? 90))));
+      return {
+        score: clampedScore,
+        whatTheyDidRight: String(parsed.whatTheyDidRight || '').trim() || 'You reviewed the scenario carefully.',
+        whatToImprove:
+          String(parsed.whatToImprove || '').trim() ||
+          'Always verify unexpected requests through official channels.',
+        feedback: String(parsed.feedback || '').trim() || 'Good work practicing your scam defense.',
+        xpAwarded: clampedXp,
+        isFallback: false,
+        feedbackMode: 'ai',
+      };
+    },
   });
 
-  if (!callResult.ok) {
+  if (!outcome.ok) {
     return {
-      payload: buildFallback(callResult.retryAfterSec, callResult.code),
+      payload: buildFallback(outcome.retryAfterSec, outcome.code),
       cacheStatus: 'MISS',
     };
   }
 
-  try {
-    const parsed = extractJsonObject(callResult.response.text || '{}');
-    if (
-      typeof parsed.score !== 'number' &&
-      !parsed.feedback &&
-      !parsed.whatTheyDidRight
-    ) {
-      throw new Error('Malformed evaluation JSON');
-    }
-    const clampedScore = Math.min(100, Math.max(0, Math.round(Number(parsed.score ?? 75))));
-    const clampedXp = Math.min(150, Math.max(1, Math.round(Number(parsed.xpAwarded ?? 90))));
-    const result = {
-      score: clampedScore,
-      whatTheyDidRight: String(parsed.whatTheyDidRight || '').trim() || 'You reviewed the scenario carefully.',
-      whatToImprove:
-        String(parsed.whatToImprove || '').trim() ||
-        'Always verify unexpected requests through official channels.',
-      feedback: String(parsed.feedback || '').trim() || 'Good work practicing your scam defense.',
-      xpAwarded: clampedXp,
-      isFallback: false,
-      feedbackMode: 'ai',
-    };
-    setCachedAiPayload(cacheKey, result);
-    return { payload: result, cacheStatus: 'MISS' };
-  } catch {
-    console.warn('[gemini-resilience]', JSON.stringify({ operation: 'evaluateScenario', code: 'AI_BAD_RESPONSE', phase: 'give_up' }));
-    return {
-      payload: buildFallback(30, 'AI_BAD_RESPONSE'),
-      cacheStatus: 'MISS',
-    };
-  }
+  setCachedAiPayload(cacheKey, outcome.data);
+  return { payload: outcome.data, cacheStatus: 'MISS' };
 }
 
 export async function generateDailyChallenge(params: {
@@ -186,7 +235,7 @@ Seen Titles: ${JSON.stringify(seenTitles)}
 Seen Keys: ${JSON.stringify(seenScenarioKeys)}
 Create a completely fresh, realistic scenario with a unique title and unique hook.`;
 
-  const callResult = await callGeminiWithResilience({
+  const outcome = await callGeminiJsonWithRetryOnce({
     operation: 'generateDailyChallenge',
     contents: 'Generate one fresh, non-repeating daily scam challenge scenario.',
     config: {
@@ -219,51 +268,48 @@ Create a completely fresh, realistic scenario with a unique title and unique hoo
         ],
       },
     },
+    parseAndValidate: (rawText) => {
+      const parsed = extractJsonObject(rawText || '{}');
+      if (!parsed.title || !parsed.messageContent) {
+        throw new Error('Malformed daily challenge JSON');
+      }
+      return parsed;
+    },
   });
 
-  if (!callResult.ok) {
-    return buildFallback(callResult.retryAfterSec, callResult.code);
+  if (!outcome.ok) {
+    return buildFallback(outcome.retryAfterSec, outcome.code);
   }
 
-  try {
-    const parsed = extractJsonObject(callResult.response.text || '{}');
-    const seenTitleSet = new Set((seenTitles as string[]).map((t) => String(t).toLowerCase().trim()));
-    const seenKeySet = new Set((seenScenarioKeys as string[]).map((k) => String(k).toLowerCase().trim()));
-    const normalizedTitle = String(parsed.title || '').toLowerCase().trim();
-    const normalizedKey = String(parsed.scenarioKey || '').toLowerCase().trim();
+  const parsed = outcome.data;
+  const seenTitleSet = new Set((seenTitles as string[]).map((t) => String(t).toLowerCase().trim()));
+  const seenKeySet = new Set((seenScenarioKeys as string[]).map((k) => String(k).toLowerCase().trim()));
+  const normalizedTitle = String(parsed.title || '').toLowerCase().trim();
+  const normalizedKey = String(parsed.scenarioKey || '').toLowerCase().trim();
 
-    if (
-      !parsed.title ||
-      !parsed.messageContent ||
-      seenTitleSet.has(normalizedTitle) ||
-      seenKeySet.has(normalizedKey)
-    ) {
-      return buildFallback(15, 'AI_DUPLICATE_FALLBACK');
-    }
-
-    return {
-      scenarioKey: parsed.scenarioKey || `daily-${Date.now()}`,
-      scamType: parsed.scamType || 'phishing',
-      channel: parsed.channel || 'SMS',
-      senderLabel: parsed.senderLabel || 'Unknown Sender',
-      title: parsed.title,
-      description: parsed.description || 'Analyze this suspicious communication carefully.',
-      messageContent: parsed.messageContent,
-      redFlags:
-        Array.isArray(parsed.redFlags) && parsed.redFlags.length > 0
-          ? parsed.redFlags
-          : ['Suspicious urgency', 'Unverified source'],
-      correctAction:
-        parsed.correctAction || 'Verify through official channels and never share sensitive credentials.',
-      difficulty: parsed.difficulty || 'Intermediate',
-      maxXp: 150,
-      isFallback: false,
-      feedbackMode: 'ai',
-    };
-  } catch {
-    console.warn('[gemini-resilience]', JSON.stringify({ operation: 'generateDailyChallenge', code: 'AI_BAD_RESPONSE', phase: 'give_up' }));
-    return buildFallback(30, 'AI_BAD_RESPONSE');
+  if (seenTitleSet.has(normalizedTitle) || seenKeySet.has(normalizedKey)) {
+    return buildFallback(15, 'AI_DUPLICATE_FALLBACK');
   }
+
+  return {
+    scenarioKey: parsed.scenarioKey || `daily-${Date.now()}`,
+    scamType: parsed.scamType || 'phishing',
+    channel: parsed.channel || 'SMS',
+    senderLabel: parsed.senderLabel || 'Unknown Sender',
+    title: parsed.title,
+    description: parsed.description || 'Analyze this suspicious communication carefully.',
+    messageContent: parsed.messageContent,
+    redFlags:
+      Array.isArray(parsed.redFlags) && parsed.redFlags.length > 0
+        ? parsed.redFlags
+        : ['Suspicious urgency', 'Unverified source'],
+    correctAction:
+      parsed.correctAction || 'Verify through official channels and never share sensitive credentials.',
+    difficulty: parsed.difficulty || 'Intermediate',
+    maxXp: 150,
+    isFallback: false,
+    feedbackMode: 'ai',
+  };
 }
 
 export async function generateWeeklyChallenge(params: {
@@ -303,7 +349,7 @@ Seen Titles: ${JSON.stringify(seenTitles)}
 Seen Keys: ${JSON.stringify(seenScenarioKeys)}
 Design 3 connected escalation stages (Stage 1: Initial Lure, Stage 2: Escalation, Stage 3: Financial/Credential Extraction).`;
 
-  const callResult = await callGeminiWithResilience({
+  const outcome = await callGeminiJsonWithRetryOnce({
     operation: 'generateWeeklyChallenge',
     contents: 'Generate a fresh 3-stage multi-step weekly scam defense scenario.',
     config: {
@@ -339,52 +385,51 @@ Design 3 connected escalation stages (Stage 1: Initial Lure, Stage 2: Escalation
         required: ['scenarioKey', 'title', 'scamType', 'description', 'topicsCovered', 'steps', 'redFlags', 'correctAction'],
       },
     },
+    parseAndValidate: (rawText) => {
+      const parsed = extractJsonObject(rawText || '{}');
+      if (!parsed.title || !Array.isArray(parsed.steps) || parsed.steps.length < 2) {
+        throw new Error('Malformed weekly challenge JSON');
+      }
+      return parsed;
+    },
   });
 
-  if (!callResult.ok) {
-    return buildFallback(callResult.retryAfterSec, callResult.code);
+  if (!outcome.ok) {
+    return buildFallback(outcome.retryAfterSec, outcome.code);
   }
 
-  try {
-    const parsed = extractJsonObject(callResult.response.text || '{}');
-    const seenTitleSet = new Set((seenTitles as string[]).map((t) => String(t).toLowerCase().trim()));
-    const seenKeySet = new Set((seenScenarioKeys as string[]).map((k) => String(k).toLowerCase().trim()));
+  const parsed = outcome.data;
+  const seenTitleSet = new Set((seenTitles as string[]).map((t) => String(t).toLowerCase().trim()));
+  const seenKeySet = new Set((seenScenarioKeys as string[]).map((k) => String(k).toLowerCase().trim()));
 
-    if (
-      !parsed.title ||
-      !Array.isArray(parsed.steps) ||
-      parsed.steps.length < 2 ||
-      seenTitleSet.has(String(parsed.title).toLowerCase().trim()) ||
-      seenKeySet.has(String(parsed.scenarioKey || '').toLowerCase().trim())
-    ) {
-      return buildFallback(15, 'AI_DUPLICATE_FALLBACK');
-    }
-
-    return {
-      scenarioKey: parsed.scenarioKey || `weekly-${weekId || Date.now()}`,
-      title: parsed.title,
-      scamType: parsed.scamType || 'phishing',
-      description: parsed.description || 'Multi-stage weekend scam defense simulation.',
-      topicsCovered:
-        Array.isArray(parsed.topicsCovered) && parsed.topicsCovered.length > 0
-          ? parsed.topicsCovered
-          : ['Phishing', 'Verification'],
-      steps: parsed.steps.slice(0, 3),
-      redFlags:
-        Array.isArray(parsed.redFlags) && parsed.redFlags.length > 0
-          ? parsed.redFlags
-          : ['Escalating urgency', 'Unverified verification request'],
-      correctAction:
-        parsed.correctAction ||
-        'Stop contact, verify via official channels, and never share OTPs or transfer money.',
-      maxXp: 500,
-      isFallback: false,
-      feedbackMode: 'ai',
-    };
-  } catch {
-    console.warn('[gemini-resilience]', JSON.stringify({ operation: 'generateWeeklyChallenge', code: 'AI_BAD_RESPONSE', phase: 'give_up' }));
-    return buildFallback(30, 'AI_BAD_RESPONSE');
+  if (
+    seenTitleSet.has(String(parsed.title).toLowerCase().trim()) ||
+    seenKeySet.has(String(parsed.scenarioKey || '').toLowerCase().trim())
+  ) {
+    return buildFallback(15, 'AI_DUPLICATE_FALLBACK');
   }
+
+  return {
+    scenarioKey: parsed.scenarioKey || `weekly-${weekId || Date.now()}`,
+    title: parsed.title,
+    scamType: parsed.scamType || 'phishing',
+    description: parsed.description || 'Multi-stage weekend scam defense simulation.',
+    topicsCovered:
+      Array.isArray(parsed.topicsCovered) && parsed.topicsCovered.length > 0
+        ? parsed.topicsCovered
+        : ['Phishing', 'Verification'],
+    steps: parsed.steps.slice(0, 3),
+    redFlags:
+      Array.isArray(parsed.redFlags) && parsed.redFlags.length > 0
+        ? parsed.redFlags
+        : ['Escalating urgency', 'Unverified verification request'],
+    correctAction:
+      parsed.correctAction ||
+      'Stop contact, verify via official channels, and never share OTPs or transfer money.',
+    maxXp: 500,
+    isFallback: false,
+    feedbackMode: 'ai',
+  };
 }
 
 export async function evaluateChallengeResponse(params: {
@@ -455,7 +500,7 @@ Expected Red Flags: ${JSON.stringify(redFlags)}
 Recommended Safe Action: ${correctAction}
 User's Submitted Response(s): ${JSON.stringify(responses)}`;
 
-  const callResult = await callGeminiWithResilience({
+  const outcome = await callGeminiJsonWithRetryOnce({
     operation: 'evaluateChallenge',
     contents: prompt,
     config: {
@@ -483,50 +528,44 @@ User's Submitted Response(s): ${JSON.stringify(responses)}`;
         ],
       },
     },
+    parseAndValidate: (rawText) => {
+      const parsed = extractJsonObject(rawText || '{}');
+      if (typeof parsed.score !== 'number' && !parsed.feedback) {
+        throw new Error('Malformed challenge evaluation JSON');
+      }
+      const clampedScore = Math.min(100, Math.max(25, Math.round(Number(parsed.score ?? deterministicFallback.score))));
+      const clampedXp = Math.min(
+        maxXp,
+        Math.max(minXp, Math.round(Number(parsed.xpAwarded ?? Math.round(minXp + ((maxXp - minXp) * clampedScore) / 100))))
+      );
+
+      return {
+        score: clampedScore,
+        xpAwarded: clampedXp,
+        whatTheyDidRight: parsed.whatTheyDidRight || deterministicFallback.whatTheyDidRight,
+        whatToImprove: parsed.whatToImprove || deterministicFallback.whatToImprove,
+        redFlagsCaught: Array.isArray(parsed.redFlagsCaught)
+          ? parsed.redFlagsCaught
+          : deterministicFallback.redFlagsCaught,
+        missedRedFlags: Array.isArray(parsed.missedRedFlags)
+          ? parsed.missedRedFlags
+          : deterministicFallback.missedRedFlags,
+        feedback: parsed.feedback || deterministicFallback.feedback,
+        isFallback: false,
+        feedbackMode: 'ai',
+      };
+    },
   });
 
-  if (!callResult.ok) {
+  if (!outcome.ok) {
     return {
-      payload: buildFallback(callResult.retryAfterSec, callResult.code),
+      payload: buildFallback(outcome.retryAfterSec, outcome.code),
       cacheStatus: 'MISS',
     };
   }
 
-  try {
-    const parsed = extractJsonObject(callResult.response.text || '{}');
-    if (typeof parsed.score !== 'number' && !parsed.feedback) {
-      throw new Error('Malformed challenge evaluation JSON');
-    }
-    const clampedScore = Math.min(100, Math.max(25, Math.round(Number(parsed.score ?? deterministicFallback.score))));
-    const clampedXp = Math.min(
-      maxXp,
-      Math.max(minXp, Math.round(Number(parsed.xpAwarded ?? Math.round(minXp + ((maxXp - minXp) * clampedScore) / 100))))
-    );
-
-    const payload = {
-      score: clampedScore,
-      xpAwarded: clampedXp,
-      whatTheyDidRight: parsed.whatTheyDidRight || deterministicFallback.whatTheyDidRight,
-      whatToImprove: parsed.whatToImprove || deterministicFallback.whatToImprove,
-      redFlagsCaught: Array.isArray(parsed.redFlagsCaught)
-        ? parsed.redFlagsCaught
-        : deterministicFallback.redFlagsCaught,
-      missedRedFlags: Array.isArray(parsed.missedRedFlags)
-        ? parsed.missedRedFlags
-        : deterministicFallback.missedRedFlags,
-      feedback: parsed.feedback || deterministicFallback.feedback,
-      isFallback: false,
-      feedbackMode: 'ai',
-    };
-    setCachedAiPayload(evalCacheKey, payload);
-    return { payload, cacheStatus: 'MISS' };
-  } catch {
-    console.warn('[gemini-resilience]', JSON.stringify({ operation: 'evaluateChallenge', code: 'AI_BAD_RESPONSE', phase: 'give_up' }));
-    return {
-      payload: buildFallback(30, 'AI_BAD_RESPONSE'),
-      cacheStatus: 'MISS',
-    };
-  }
+  setCachedAiPayload(evalCacheKey, outcome.data);
+  return { payload: outcome.data, cacheStatus: 'MISS' };
 }
 
 export async function generateProgressInsights(params: {
@@ -653,7 +692,8 @@ Recommend 2 to 3 specific next modules STRICTLY from the provided Candidate Modu
 Analytics Summary from Activity Log: ${JSON.stringify(analyticsSummary)}
 Candidate Next Modules: ${JSON.stringify(modulesPool.slice(0, 8))}`;
 
-  const callResult = await callGeminiWithResilience({
+  const ruleBase = buildDataDrivenFallback();
+  const outcome = await callGeminiJsonWithRetryOnce({
     operation: 'generateProgressInsights',
     contents: prompt,
     config: {
@@ -682,43 +722,36 @@ Candidate Next Modules: ${JSON.stringify(modulesPool.slice(0, 8))}`;
         required: ['insights', 'strengthsSummary', 'focusSummary', 'recommendedModule', 'recommendedModules'],
       },
     },
+    parseAndValidate: (rawText) => {
+      const parsed = extractJsonObject(rawText || '{}');
+      const validRecs =
+        Array.isArray(parsed.recommendedModules) && parsed.recommendedModules.length > 0
+          ? parsed.recommendedModules.slice(0, 3)
+          : ruleBase.recommendedModules;
+
+      if (!Array.isArray(parsed.insights) || parsed.insights.length === 0) {
+        throw new Error('Malformed insights JSON');
+      }
+
+      return {
+        insights: parsed.insights.slice(0, 3),
+        strengthsSummary: parsed.strengthsSummary || ruleBase.strengthsSummary,
+        focusSummary: parsed.focusSummary || ruleBase.focusSummary,
+        recommendedModule: parsed.recommendedModule || validRecs[0]?.title || ruleBase.recommendedModule,
+        recommendedModules: validRecs,
+        isFallback: false,
+        feedbackMode: 'ai',
+      };
+    },
   });
 
-  if (!callResult.ok) {
+  if (!outcome.ok) {
     return {
-      payload: buildDataDrivenFallback(callResult.retryAfterSec, callResult.code),
+      payload: buildDataDrivenFallback(outcome.retryAfterSec, outcome.code),
       cacheStatus: 'MISS',
     };
   }
 
-  try {
-    const parsed = extractJsonObject(callResult.response.text || '{}');
-    const ruleBase = buildDataDrivenFallback();
-    const validRecs =
-      Array.isArray(parsed.recommendedModules) && parsed.recommendedModules.length > 0
-        ? parsed.recommendedModules.slice(0, 3)
-        : ruleBase.recommendedModules;
-
-    if (!Array.isArray(parsed.insights) || parsed.insights.length === 0) {
-      throw new Error('Malformed insights JSON');
-    }
-
-    const payload = {
-      insights: parsed.insights.slice(0, 3),
-      strengthsSummary: parsed.strengthsSummary || ruleBase.strengthsSummary,
-      focusSummary: parsed.focusSummary || ruleBase.focusSummary,
-      recommendedModule: parsed.recommendedModule || validRecs[0]?.title || ruleBase.recommendedModule,
-      recommendedModules: validRecs,
-      isFallback: false,
-      feedbackMode: 'ai',
-    };
-    setCachedAiPayload(insightsCacheKey, payload);
-    return { payload, cacheStatus: 'MISS' };
-  } catch {
-    console.warn('[gemini-resilience]', JSON.stringify({ operation: 'generateProgressInsights', code: 'AI_BAD_RESPONSE', phase: 'give_up' }));
-    return {
-      payload: buildDataDrivenFallback(30, 'AI_BAD_RESPONSE'),
-      cacheStatus: 'MISS',
-    };
-  }
+  setCachedAiPayload(insightsCacheKey, outcome.data);
+  return { payload: outcome.data, cacheStatus: 'MISS' };
 }

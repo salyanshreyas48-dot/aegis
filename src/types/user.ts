@@ -111,9 +111,14 @@ export function getPathSlug(): string {
 }
 
 export function parseProfileUidFromPath(rawPath?: string): string | null {
-  const p = rawPath !== undefined ? rawPath : getPathSlug();
+  const p = (rawPath !== undefined ? rawPath : getPathSlug()).replace(/^\/+|\/+$/g, '');
   const match = p.match(/^profile\/([^/]+)$/i);
-  return match ? match[1] : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 export function getInitialViewFromUrl(): { view: AppView; profileUid: string | null } {

@@ -13,11 +13,52 @@ import {
   generateProgressInsights,
   generateWeeklyChallenge,
 } from '../services/geminiService.ts';
+import { runGeminiDiagnostic } from '../services/geminiClient.ts';
 import { sendApiError } from '../utils/apiError.ts';
 
 export const aiRouter = Router();
 
-function applyFallbackHeaders(res: Response, payload: Record<string, unknown>) {
+// Safe server-side diagnostic (logged-in real users only; zero user data, zero API key in output)
+aiRouter.get('/diagnostic', verifyAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user?.uid || req.user.isDemo) {
+    return sendApiError(res, 403, {
+      code: 'FORBIDDEN',
+      message: 'Signed-in account required to run AI diagnostics.',
+      retryAfterSec: null,
+    });
+  }
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    const report = await runGeminiDiagnostic();
+    console.log(
+      '[ai-diagnostic]',
+      JSON.stringify({
+        keyPresent: report.keyPresent,
+        nodeEnv: report.nodeEnv,
+        activeModel: report.activeModel,
+        fallbackModels: report.fallbackModels,
+        listModelsOk: report.listModels.ok,
+        listModelsStatus: report.listModels.httpStatus,
+        probes: report.configuredModelProbes.map((p) => ({
+          model: p.model,
+          ok: p.ok,
+          httpStatus: p.httpStatus,
+          errorCode: p.errorCode,
+        })),
+      })
+    );
+    return res.json(report);
+  } catch (err: any) {
+    console.error('[ai-route-error]', JSON.stringify({ route: 'diagnostic', code: err?.code || 'INTERNAL_ERROR' }));
+    return sendApiError(res, 500, {
+      code: 'DIAGNOSTIC_FAILED',
+      message: 'AI is temporarily unavailable.',
+      retryAfterSec: null,
+    });
+  }
+});
+
+function applyFallbackHeaders(res: Response, payload: Record<string, unknown>, operation = 'ai') {
   if (payload.isFallback === true) {
     res.setHeader('X-AI-Fallback', 'true');
     res.setHeader('X-AI-Mode', 'basic');
@@ -25,6 +66,14 @@ function applyFallbackHeaders(res: Response, payload: Record<string, unknown>) {
     if (typeof payload.retryAfterSec === 'number' && payload.retryAfterSec > 0) {
       res.setHeader('Retry-After', String(Math.ceil(payload.retryAfterSec)));
     }
+    console.warn(
+      '[aegis-ai-fallback]',
+      JSON.stringify({
+        operation,
+        code: typeof payload.code === 'string' ? payload.code : 'UNKNOWN',
+        retryAfterSec: typeof payload.retryAfterSec === 'number' ? payload.retryAfterSec : null,
+      })
+    );
   }
 }
 
@@ -79,7 +128,7 @@ aiRouter.post('/evaluate-scenario', verifyAuth, async (req: AuthenticatedRequest
       scenarioKey,
     });
     res.setHeader('X-AI-Cache', payload.isFallback ? 'BYPASS' : cacheStatus);
-    applyFallbackHeaders(res, payload);
+    applyFallbackHeaders(res, payload, 'evaluate-scenario');
     return res.json(payload);
   } catch (err: any) {
     console.error('[ai-route-error]', JSON.stringify({ route: 'evaluate-scenario', code: err?.code || 'INTERNAL_ERROR' }));
@@ -114,7 +163,7 @@ aiRouter.post('/generate-daily-challenge', verifyAuth, async (req: Authenticated
       seenTitles,
       preferredDifficulty,
     });
-    applyFallbackHeaders(res, challenge);
+    applyFallbackHeaders(res, challenge, 'generate-daily-challenge');
     return res.json(challenge);
   } catch (err: any) {
     console.error('[ai-route-error]', JSON.stringify({ route: 'generate-daily-challenge', code: err?.code || 'INTERNAL_ERROR' }));
@@ -149,7 +198,7 @@ aiRouter.post('/generate-weekly-challenge', verifyAuth, async (req: Authenticate
       seenTitles,
       weekId,
     });
-    applyFallbackHeaders(res, challenge);
+    applyFallbackHeaders(res, challenge, 'generate-weekly-challenge');
     return res.json(challenge);
   } catch (err: any) {
     console.error('[ai-route-error]', JSON.stringify({ route: 'generate-weekly-challenge', code: err?.code || 'INTERNAL_ERROR' }));
@@ -231,7 +280,7 @@ aiRouter.post('/evaluate-challenge', verifyAuth, async (req: AuthenticatedReques
       userCategory,
     });
     res.setHeader('X-AI-Cache', payload.isFallback ? 'BYPASS' : cacheStatus);
-    applyFallbackHeaders(res, payload);
+    applyFallbackHeaders(res, payload, 'evaluate-challenge');
     return res.json(payload);
   } catch (err: any) {
     console.error('[ai-route-error]', JSON.stringify({ route: 'evaluate-challenge', code: err?.code || 'INTERNAL_ERROR' }));
@@ -275,7 +324,7 @@ aiRouter.post('/insights', verifyAuth, async (req: AuthenticatedRequest, res: Re
       candidateModules,
     });
     res.setHeader('X-AI-Cache', payload.isFallback ? 'BYPASS' : cacheStatus);
-    applyFallbackHeaders(res, payload);
+    applyFallbackHeaders(res, payload, 'insights');
     return res.json(payload);
   } catch (err: any) {
     console.error('[ai-route-error]', JSON.stringify({ route: 'insights', code: err?.code || 'INTERNAL_ERROR' }));

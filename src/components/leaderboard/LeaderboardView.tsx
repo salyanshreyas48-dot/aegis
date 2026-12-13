@@ -14,6 +14,7 @@ import {
   Clock,
   Sparkles,
   Users,
+  ChevronRight,
 } from 'lucide-react';
 import { auth, db, OperationType } from '../../config/firebase';
 import { collection, query, where, limit, getDocs } from 'firebase/firestore';
@@ -514,38 +515,43 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                   : 'bg-orange-100 dark:bg-orange-950/60 text-orange-900 dark:text-orange-200 border border-orange-300 dark:border-orange-800';
 
               return (
-                <div
+                <a
                   key={winner.id}
-                  className="aegis-panel-muted p-4 flex items-center justify-between gap-3"
+                  href={`/profile/${encodeURIComponent(winner.userId)}`}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onNavigate?.(`profile/${winner.userId}`);
+                    }
+                  }}
+                  aria-label={`View ${winner.displayName}'s public profile (${rankLabel})`}
+                  className={`aegis-panel-muted p-4 ${isSenior ? 'min-h-[72px]' : 'min-h-[64px]'} w-full text-left flex items-center justify-between gap-3 hover:border-sky-400 dark:hover:border-sky-600 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 active:bg-slate-200/70 dark:active:bg-slate-800 transition-colors cursor-pointer touch-manipulation group`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div
                       className={`w-9 h-9 rounded-xl font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums ${medalBadge}`}
                     >
                       #{idx + 1}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs text-amber-600 dark:text-amber-400 font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs text-amber-600 dark:text-amber-400 font-semibold truncate">
                         {rankLabel} · {winner.category === 'senior' ? 'Senior' : 'Student'}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate?.(`profile/${winner.userId}`)}
-                        className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer block max-w-full"
-                      >
+                      <div className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
                         {winner.displayName}
-                      </button>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
                         {winner.lessons} lessons · {winner.avgScore}% avg · {winner.streak}d
                       </div>
                     </div>
                   </div>
-                  <div className="text-right shrink-0 tabular-nums">
+                  <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                     <span className="text-sm font-extrabold text-sky-600 dark:text-sky-400">
                       {winner.points} XP
                     </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0" aria-hidden="true" />
                   </div>
-                </div>
+                </a>
               );
             })}
           </div>
@@ -609,17 +615,27 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               const rank = index + 1;
               const isMe = entry.userId === user?.uid;
               return (
-                <div
+                <a
                   key={entry.id}
-                  className={`flex items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-4 transition-colors ${
+                  href={`/profile/${encodeURIComponent(entry.userId)}`}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onNavigate?.(`profile/${entry.userId}`);
+                    }
+                  }}
+                  aria-label={`View ${entry.displayName}'s public profile, rank #${rank}`}
+                  className={`w-full text-left flex items-center justify-between gap-2.5 sm:gap-4 px-3.5 sm:px-6 py-3.5 sm:py-4 ${
+                    isSenior ? 'min-h-[64px]' : 'min-h-[56px]'
+                  } transition-colors cursor-pointer touch-manipulation focus-visible:-outline-offset-2 group ${
                     isMe
-                      ? 'bg-sky-50/80 dark:bg-sky-950/35'
-                      : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                      ? 'bg-sky-50/80 dark:bg-sky-950/35 hover:bg-sky-100/70 dark:hover:bg-sky-950/55 active:bg-sky-100 dark:active:bg-sky-950/70'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50 active:bg-slate-100 dark:active:bg-slate-800/80'
                   }`}
                 >
-                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                  <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
                     <div
-                      className={`w-9 h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums ${
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums ${
                         rank === 1
                           ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700'
                           : rank === 2
@@ -632,24 +648,22 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                       {rank}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onNavigate?.(`profile/${entry.userId}`)}
-                      aria-label={`View ${entry.displayName}'s profile`}
-                      className="hidden sm:flex w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs items-center justify-center shrink-0 hover:ring-2 hover:ring-sky-500 transition-colors cursor-pointer"
+                    <div
+                      aria-hidden="true"
+                      className="flex w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs items-center justify-center shrink-0 ring-1 ring-slate-200/80 dark:ring-slate-700 group-hover:ring-2 group-hover:ring-sky-500 transition-all"
                     >
                       {getInitials(entry.displayName)}
-                    </button>
+                    </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => onNavigate?.(`profile/${entry.userId}`)}
-                          className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer transition-colors`}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`font-bold text-slate-900 dark:text-slate-100 ${
+                            isSenior ? 'text-base' : 'text-sm'
+                          } truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors`}
                         >
                           {entry.displayName}
-                        </button>
+                        </span>
                         {isMe && (
                           <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0">
                             (You)
@@ -657,67 +671,87 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                         )}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums truncate">
-                        {entry.category === 'senior' ? 'Senior Citizen' : 'Student'} · {entry.lessons}{' '}
+                        {entry.category === 'senior' ? 'Senior' : 'Student'} · {entry.lessons}{' '}
                         {entry.lessons === 1 ? 'lesson' : 'lessons'} ·{' '}
-                        {entry.avgScore > 0 ? `${entry.avgScore}% avg score` : 'No scores yet'}
+                        {entry.avgScore > 0 ? `${entry.avgScore}% avg` : 'No scores yet'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 sm:gap-6 shrink-0 tabular-nums">
+                  <div className="flex items-center gap-2 sm:gap-5 shrink-0 tabular-nums">
                     <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                       <Flame className="w-4 h-4 fill-amber-500" />
                       <span>{entry.streak}d</span>
                     </div>
-                    <div className="text-right min-w-[72px]">
+                    <div className="text-right">
                       <span className={`font-extrabold text-sky-600 dark:text-sky-400 ${isSenior ? 'text-base' : 'text-sm'}`}>
                         {entry.points} XP
                       </span>
                     </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0" aria-hidden="true" />
                   </div>
-                </div>
+                </a>
               );
             })}
 
             {/* Pinned User Row if Ranked Outside Top 10 */}
             {myEntry && myRank && myRank > 10 && (
-              <div className="flex items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-4 bg-sky-50/80 dark:bg-sky-950/35 border-t-2 border-sky-200 dark:border-sky-900">
-                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums bg-sky-600 text-white">
+              <a
+                href={`/profile/${encodeURIComponent(myEntry.userId)}`}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onNavigate?.(`profile/${myEntry.userId}`);
+                  }
+                }}
+                aria-label={`View your public profile, rank #${myRank}`}
+                className={`w-full text-left flex items-center justify-between gap-2.5 sm:gap-4 px-3.5 sm:px-6 py-3.5 sm:py-4 ${
+                  isSenior ? 'min-h-[64px]' : 'min-h-[56px]'
+                } bg-sky-50/80 dark:bg-sky-950/35 hover:bg-sky-100/70 dark:hover:bg-sky-950/55 active:bg-sky-100 dark:active:bg-sky-950/70 border-t-2 border-sky-200 dark:border-sky-900 transition-colors cursor-pointer touch-manipulation focus-visible:-outline-offset-2 group`}
+              >
+                <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
+                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 tabular-nums bg-sky-600 text-white">
                     {myRank}
                   </div>
+                  <div
+                    aria-hidden="true"
+                    className="flex w-9 h-9 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs items-center justify-center shrink-0 ring-1 ring-sky-200 dark:ring-sky-800 group-hover:ring-2 group-hover:ring-sky-500 transition-all"
+                  >
+                    {getInitials(myEntry.displayName)}
+                  </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => onNavigate?.(`profile/${myEntry.userId}`)}
-                        className={`font-bold text-slate-900 dark:text-slate-100 ${isSenior ? 'text-base' : 'text-sm'} truncate hover:text-sky-600 dark:hover:text-sky-400 text-left cursor-pointer transition-colors`}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`font-bold text-slate-900 dark:text-slate-100 ${
+                          isSenior ? 'text-base' : 'text-sm'
+                        } truncate group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors`}
                       >
                         {myEntry.displayName}
-                      </button>
+                      </span>
                       <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-                        (Your Rank)
+                        (You)
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums truncate">
-                      {myEntry.category === 'senior' ? 'Senior Citizen' : 'Student'} · {myEntry.lessons}{' '}
+                      {myEntry.category === 'senior' ? 'Senior' : 'Student'} · {myEntry.lessons}{' '}
                       {myEntry.lessons === 1 ? 'lesson' : 'lessons'} ·{' '}
-                      {myEntry.avgScore > 0 ? `${myEntry.avgScore}% avg score` : 'No scores yet'}
+                      {myEntry.avgScore > 0 ? `${myEntry.avgScore}% avg` : 'No scores yet'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-4 sm:gap-6 shrink-0 tabular-nums">
+                <div className="flex items-center gap-2 sm:gap-5 shrink-0 tabular-nums">
                   <div className="hidden md:flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                     <Flame className="w-4 h-4 fill-amber-500" />
                     <span>{myEntry.streak}d</span>
                   </div>
-                  <div className="text-right min-w-[72px]">
+                  <div className="text-right">
                     <span className={`font-extrabold text-sky-600 dark:text-sky-400 ${isSenior ? 'text-base' : 'text-sm'}`}>
                       {myEntry.points} XP
                     </span>
                   </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 shrink-0" aria-hidden="true" />
                 </div>
-              </div>
+              </a>
             )}
           </div>
         )}

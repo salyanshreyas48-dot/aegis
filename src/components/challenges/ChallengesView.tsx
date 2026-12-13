@@ -51,6 +51,7 @@ interface ChallengeEvaluation {
   feedback: string;
   isFallback?: boolean;
   feedbackMode?: string;
+  code?: string;
   retryAfterSec?: number | null;
 }
 
@@ -68,6 +69,7 @@ interface DailyChallengeScenario {
   maxXp?: number;
   isFallback?: boolean;
   feedbackMode?: string;
+  code?: string;
   retryAfterSec?: number | null;
 }
 
@@ -93,6 +95,7 @@ interface WeeklyChallengeScenario {
   maxXp?: number;
   isFallback?: boolean;
   feedbackMode?: string;
+  code?: string;
   retryAfterSec?: number | null;
 }
 
@@ -459,7 +462,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       setShowDailyHint(false);
       await recordSeenScenario('daily', scenario);
       if (scenario?.isFallback) {
-        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec));
+        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec, scenario.code));
       } else {
         showToast('success', "Today's unique scenario is ready.");
       }
@@ -512,7 +515,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           userResponses: [trimmed],
           scenario: dailyScenario,
         });
-        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec, evaluation.code));
         return;
       }
 
@@ -577,7 +580,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       setShowWeeklyHint(false);
       await recordSeenScenario('weekly', scenario);
       if (scenario?.isFallback) {
-        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec));
+        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec, scenario.code));
       } else {
         showToast('success', 'Weekend 3-stage challenge is ready.');
       }
@@ -651,7 +654,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           userResponses: totalResponses,
           scenario: weeklyScenario,
         });
-        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec, evaluation.code));
         return;
       }
 
@@ -734,7 +737,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         } else if (kind === 'weekly' && weeklyPreviewEval) {
           setWeeklyPreviewEval({ ...weeklyPreviewEval, evaluation });
         }
-        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec, evaluation.code));
         return;
       }
 
@@ -851,7 +854,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       );
 
       if (refreshed?.isFallback) {
-        showToast('info', formatAiBusyMessage('evaluation', refreshed.retryAfterSec));
+        showToast('info', formatAiBusyMessage('evaluation', refreshed.retryAfterSec, refreshed.code));
       } else {
         showToast('success', 'Personalized AI coach feedback loaded.');
       }
@@ -901,7 +904,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   {isPreview ? 'Basic feedback (Preview)' : 'Basic feedback'}
                 </span>
                 <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
-                  {formatAiBusyMessage('evaluation', evalData?.retryAfterSec)}{' '}
+                  {formatAiBusyMessage('evaluation', evalData?.retryAfterSec, evalData?.code)}{' '}
                   {isPreview
                     ? 'Your once-only XP reward and final score are not saved until AI evaluation succeeds.'
                     : ''}
@@ -1333,7 +1336,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
-                      {formatAiBusyMessage('scenario', dailyScenario.retryAfterSec)}
+                      {formatAiBusyMessage('scenario', dailyScenario.retryAfterSec, dailyScenario.code)}
                     </p>
                     <button
                       type="button"
@@ -1662,7 +1665,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
-                      {formatAiBusyMessage('scenario', weeklyScenario.retryAfterSec)}
+                      {formatAiBusyMessage('scenario', weeklyScenario.retryAfterSec, weeklyScenario.code)}
                     </p>
                     <button
                       type="button"

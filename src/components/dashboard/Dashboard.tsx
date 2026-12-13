@@ -26,6 +26,7 @@ import { collection, query, where, limit, getDocs } from 'firebase/firestore';
 import { getWeekId, getTimeUntilMondayReset } from '../../utils/week';
 import { isRealFirebaseUser, readDemoSandbox } from '../../utils/demoStore';
 import { getModuleVisual } from '../../utils/moduleVisuals';
+import { computeUserBadgesFromProgress } from '../../utils/badges';
 import { PageHeader } from '../layout/PageHeader';
 import { ErrorStateCard, EmptyStateCard, LoadingListSkeleton } from '../common/StateFeedback';
 import type { UserProfileData } from '../../types/user';
@@ -327,58 +328,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     : Math.round((continueLessonsDone / (continueTotalLessons + 1)) * 100);
 
   const badges = useMemo(() => {
-    const maxScore = scenarioScores.length > 0 ? Math.max(...scenarioScores) : 0;
-    return [
-      {
-        id: 'first-lesson',
-        title: 'First Defense',
-        requirement: 'Complete 1 lesson',
-        unlocked: totalLessonsCompleted >= 1,
-      },
-      {
-        id: 'first-module',
-        title: 'Scam Spotter',
-        requirement: 'Complete 1 module',
-        unlocked: completedModulesCount >= 1,
-      },
-      {
-        id: 'three-modules',
-        title: 'Rising Defender',
-        requirement: 'Complete 3 modules',
-        unlocked: completedModulesCount >= 3,
-      },
-      {
-        id: 'five-modules',
-        title: 'Cyber Guardian',
-        requirement: 'Complete 5 modules',
-        unlocked: completedModulesCount >= 5,
-      },
-      {
-        id: 'streak-3',
-        title: '3-Day Streak',
-        requirement: 'Reach a 3-day streak',
-        unlocked: longestStreak >= 3,
-      },
-      {
-        id: 'streak-7',
-        title: 'Week Warrior',
-        requirement: 'Reach a 7-day streak',
-        unlocked: longestStreak >= 7,
-      },
-      {
-        id: 'sharpshooter',
-        title: 'Sharpshooter',
-        requirement: 'Score 85%+ on a scenario',
-        unlocked: maxScore >= 85,
-      },
-      {
-        id: 'xp-1000',
-        title: 'XP Sentinel',
-        requirement: 'Earn 1,000 total XP',
-        unlocked: (userStats.xp || 0) >= 1000,
-      },
-    ];
-  }, [totalLessonsCompleted, completedModulesCount, longestStreak, scenarioScores, userStats.xp]);
+    return computeUserBadgesFromProgress(userProgress, {
+      xp: userStats.xp,
+      streak: userStats.streak,
+      longestStreak,
+    });
+  }, [userProgress, userStats.xp, userStats.streak, longestStreak]);
 
   const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
 
@@ -871,10 +826,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {top3.map((entry, idx) => {
                 const isMe = entry.userId === user?.uid;
                 return (
-                  <div
+                  <a
                     key={entry.id}
-                    className={`py-2.5 flex items-center justify-between gap-3 ${
-                      isMe ? 'bg-indigo-50/75 dark:bg-indigo-950/35 -mx-2.5 px-2.5 rounded-xl' : ''
+                    href={`/profile/${encodeURIComponent(entry.userId)}`}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        onNavigate(`profile/${entry.userId}`);
+                      }
+                    }}
+                    aria-label={`View ${entry.displayName}'s public profile, rank #${idx + 1}`}
+                    className={`min-h-[48px] py-2.5 -mx-2.5 px-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer touch-manipulation ${
+                      isMe
+                        ? 'bg-indigo-50/75 dark:bg-indigo-950/35 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/55'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50 active:bg-slate-100 dark:active:bg-slate-800'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -901,7 +866,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums shrink-0">
                       {entry.points} XP
                     </span>
-                  </div>
+                  </a>
                 );
               })}
             </div>

@@ -42,6 +42,7 @@ import { auth, db } from '../../config/firebase';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { isRealFirebaseUser, readDemoSandbox } from '../../utils/demoStore';
+import { computeUserBadgesFromProgress } from '../../utils/badges';
 import type { NotificationSettings, AppearanceSettings, UserProfileData } from '../../types/user';
 import { ToastBanner, ErrorStateCard } from '../common/StateFeedback';
 
@@ -511,18 +512,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const completedModules = userProgress.filter((p) => p.status === 'completed').length;
   const longestStreak = Math.max(userStats.longestStreak ?? userProfile.longestStreak ?? 0, userStats.streak || 0);
   const badgesEarned = useMemo(() => {
-    let count = 0;
-    if (userProgress.length > 0) count += 1;
-    if (completedModules >= 1) count += 1;
-    if (completedModules >= 3) count += 1;
-    if (completedModules >= 5) count += 1;
-    if (completedModules >= 10) count += 1;
-    if (longestStreak >= 3) count += 1;
-    if (longestStreak >= 7) count += 1;
-    if ((userStats.xp || 0) >= 250) count += 1;
-    if ((userStats.xp || 0) >= 1000) count += 1;
-    return count;
-  }, [userProgress.length, completedModules, longestStreak, userStats.xp]);
+    return computeUserBadgesFromProgress(userProgress, {
+      xp: userStats.xp,
+      streak: userStats.streak,
+      longestStreak,
+    }).filter((b) => b.unlocked).length;
+  }, [userProgress, userStats.xp, userStats.streak, longestStreak]);
 
   const formattedJoinDate = useMemo(() => {
     try {

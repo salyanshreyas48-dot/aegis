@@ -67,6 +67,7 @@ interface CachedInsights {
   recommendedModules: RecommendedModule[];
   isFallback?: boolean;
   feedbackMode?: string;
+  code?: string;
   retryAfterSec?: number | null;
 }
 
@@ -498,6 +499,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           recommendedModules: Array.isArray(data.recommendedModules) ? data.recommendedModules : [],
           isFallback: Boolean(data?.isFallback),
           feedbackMode: typeof data?.feedbackMode === 'string' ? data.feedbackMode : undefined,
+          code: typeof data?.code === 'string' ? data.code : undefined,
           retryAfterSec: typeof data?.retryAfterSec === 'number' ? data.retryAfterSec : null,
         };
 
@@ -508,7 +510,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           setFallbackInsights(nextInsights);
           setUsingCache(false);
           if (isManualTrigger) {
-            showToast('info', formatAiBusyMessage('insights', nextInsights.retryAfterSec));
+            showToast('info', formatAiBusyMessage('insights', nextInsights.retryAfterSec, nextInsights.code));
           }
           return;
         }
@@ -760,7 +762,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                       Basic summary
                     </span>
                     <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
-                      {formatAiBusyMessage('insights', displayedInsights.retryAfterSec)}
+                      {formatAiBusyMessage('insights', displayedInsights.retryAfterSec, displayedInsights.code)}
                     </p>
                   </div>
                 </div>

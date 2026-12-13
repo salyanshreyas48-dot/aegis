@@ -3,11 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-
-dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -20,6 +17,7 @@ import { verifyAuth } from './middleware/auth.ts';
 import { apiIpLimiter, aiRealUserLimiter } from './middleware/rateLimit.ts';
 import { modulesRouter, publicModulesRouter } from './routes/modules.ts';
 import { aiRouter } from './routes/ai.ts';
+import { initializeGeminiStartup } from './services/geminiClient.ts';
 import { sendApiError } from './utils/apiError.ts';
 
 const app = express();
@@ -103,6 +101,8 @@ async function startServer() {
       res.sendFile(path.resolve(rootDir, 'dist', 'index.html'));
     });
   }
+
+  await initializeGeminiStartup();
 
   const PORT = Number(process.env.PORT) || 3000;
   httpServer.listen(PORT, '0.0.0.0', () => {

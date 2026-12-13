@@ -3,12 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Shield,
   ArrowLeft,
   Flame,
-  Trophy,
   Award,
   Calendar,
   BookOpen,
@@ -19,13 +18,34 @@ import {
 import { fetchPublicProfile, type PublicProfileData } from '../../services/publicProfileService';
 import { EmptyStateCard, ErrorStateCard } from '../common/StateFeedback';
 import { getScamTypeLabel } from '../../types/community';
+import { derivePublicProfileBadges } from '../../utils/badges';
 
 interface PublicProfileViewProps {
   targetUid: string;
   currentUser: any;
   userCategory: 'student' | 'senior';
   onNavigate: (view: string) => void;
+  onBack?: () => void;
+  backTarget?: string;
   onSelectScamModule?: (scamType: string) => void;
+}
+
+function formatProfileError(err: unknown): string {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message);
+      if (parsed && typeof parsed.error === 'string') {
+        if (parsed.error.toLowerCase().includes('permission')) {
+          return 'Sign in with a Google or Email account to view other defenders’ public profiles.';
+        }
+        return parsed.error;
+      }
+    } catch {
+      // plain text error message
+    }
+    return err.message || 'Could not load public profile.';
+  }
+  return 'Could not load public profile.';
 }
 
 function formatReportDate(iso: unknown): string {
@@ -47,6 +67,8 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
   currentUser,
   userCategory,
   onNavigate,
+  onBack,
+  backTarget = 'leaderboard',
   onSelectScamModule,
 }) => {
   const isSenior = userCategory === 'senior';
@@ -77,7 +99,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
         setReports(result.reports);
       } catch (err) {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Could not load public profile.');
+        setError(formatProfileError(err));
       } finally {
         if (active) setLoading(false);
       }
@@ -90,23 +112,43 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
 
   const isMe = currentUser?.uid === targetUid;
 
+  const { badges: derivedBadges, unlockedCount, totalCount } = useMemo(() => {
+    if (!profile) {
+      return { badges: [], unlockedCount: 0, totalCount: 0 };
+    }
+    return derivePublicProfileBadges(profile);
+  }, [profile]);
+
+  const backButtonLabel =
+    backTarget === 'leaderboard'
+      ? 'Back to Leaderboard'
+      : backTarget === 'community'
+      ? 'Back to Community'
+      : 'Back';
+
+  const handleBackClick = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (typeof window !== 'undefined' && window.history.state?.fromView && window.history.length > 1) {
+      window.history.back();
+    } else {
+      onNavigate(backTarget || 'leaderboard');
+    }
+  };
+
   return (
     <div className="aegis-fade-in max-w-4xl mx-auto space-y-6 pb-16">
       {/* Back button */}
       <div>
         <button
           type="button"
-          onClick={() => {
-            if (window.history.length > 1) {
-              window.history.back();
-            } else {
-              onNavigate('dashboard');
-            }
-          }}
-          className={`aegis-card ${touchTarget} px-4 py-2 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer`}
+          onClick={handleBackClick}
+          className={`aegis-card ${touchTarget} px-4 py-2 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 active:bg-slate-100 dark:active:bg-slate-800/80 transition-colors cursor-pointer touch-manipulation`}
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span>{backButtonLabel}</span>
         </button>
       </div>
 
@@ -138,7 +180,7 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
                 setProfile(res.profile);
                 setReports(res.reports);
               })
-              .catch((e) => setError(e.message))
+              .catch((e) => setError(formatProfileError(e)))
               .finally(() => setLoading(false));
           }}
           isSenior={isSenior}
@@ -265,46 +307,55 @@ export const PublicProfileView: React.FC<PublicProfileViewProps> = ({
             <div className="aegis-card p-5 space-y-1">
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">Badges Unlocked</span>
               <p className="text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                {profile.badgesCount}
+                {unlockedCount}
               </p>
             </div>
           </div>
 
           {/* Badges Section */}
           <div className="aegis-card p-6 sm:p-8 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Unlocked Badges ({profile.badges?.length || 0})
-              </h2>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Badges &amp; Milestones
+                </h2>
+              </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                {unlockedCount} of {totalCount} unlocked
+              </span>
             </div>
 
-            {(!profile.badges || profile.badges.length === 0) ? (
-              <p className={`${bodyText} text-slate-600 dark:text-slate-400`}>
-                No badges unlocked yet.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {profile.badges.map((badge: any, idx: number) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {derivedBadges.map((badge) => (
+                <div
+                  key={badge.id}
+                  className={`p-3.5 rounded-2xl border flex items-center gap-3 transition-colors ${
+                    badge.unlocked
+                      ? 'bg-teal-50/70 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800/70'
+                      : 'bg-[var(--aegis-surface-muted)] border-[var(--aegis-border)]'
+                  }`}
+                >
                   <div
-                    key={badge.badgeId || idx}
-                    className="aegis-panel-muted p-4 flex items-start gap-3.5"
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      badge.unlocked
+                        ? 'bg-gradient-to-br from-indigo-700 to-teal-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                      <Trophy className="w-5 h-5" />
-                    </div>
-                    <div className="space-y-0.5 min-w-0">
-                      <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                        {badge.title || badge.badgeId}
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
-                        {badge.description || 'Defensive milestone achieved.'}
-                      </p>
-                    </div>
+                    {badge.unlocked ? <Award className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                   </div>
-                ))}
-              </div>
-            )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {badge.title}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                      {badge.unlocked ? `Unlocked · ${badge.requirement}` : badge.requirement}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Recent Public Community Reports by this user */}

@@ -678,9 +678,25 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                        <span>{report.authorName}</span>
-                        <span>·</span>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
+                        {!report.isAnonymous && report.authorId ? (
+                          <a
+                            href={`/profile/${encodeURIComponent(report.authorId)}`}
+                            onClick={(e) => {
+                              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                                e.preventDefault();
+                                onNavigate?.(`profile/${report.authorId}`);
+                              }
+                            }}
+                            className={`${isSenior ? 'min-h-[48px]' : 'min-h-[44px]'} px-2 py-1.5 -ml-2 rounded-xl inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300 underline decoration-sky-300 dark:decoration-sky-700 underline-offset-2 hover:bg-sky-50 dark:hover:bg-sky-950/40 active:bg-sky-100 dark:active:bg-sky-900/50 transition-colors cursor-pointer touch-manipulation`}
+                          >
+                            <UserIcon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{report.authorName}</span>
+                          </a>
+                        ) : (
+                          <span>{report.authorName}</span>
+                        )}
+                        <span aria-hidden="true">·</span>
                         <span>{formatReportDate(report.createdAt)}</span>
                       </div>
                     </div>
@@ -1235,31 +1251,36 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                     </span>
                   </div>
 
-                  <div className={`flex flex-wrap items-center gap-3 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
-                    {report.isAnonymous ? (
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <EyeOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
+                    {report.isAnonymous || !report.authorId ? (
+                      <span className="min-h-[44px] inline-flex items-center gap-1.5 font-medium">
+                        <EyeOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                         <span>{report.authorName}</span>
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate?.(`profile/${report.authorId}`)}
-                        className="inline-flex items-center gap-1.5 font-medium hover:text-sky-600 dark:hover:text-sky-400 text-left transition-colors cursor-pointer"
+                      <a
+                        href={`/profile/${encodeURIComponent(report.authorId)}`}
+                        onClick={(e) => {
+                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                            e.preventDefault();
+                            onNavigate?.(`profile/${report.authorId}`);
+                          }
+                        }}
+                        className={`${isSenior ? 'min-h-[48px]' : 'min-h-[44px]'} px-2.5 py-1.5 -ml-2.5 -my-1.5 rounded-xl inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 active:bg-sky-100 dark:active:bg-sky-900/60 text-left transition-colors cursor-pointer touch-manipulation`}
                         aria-label={`View ${report.authorName}'s public profile`}
                       >
-                        <UserIcon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                        <span className="hover:underline underline-offset-2">
+                        <UserIcon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <span className="underline decoration-sky-300 dark:decoration-sky-700 underline-offset-2">
                           {report.authorName}
                         </span>
                         {isAuthor && (
                           <span className="text-sky-600 dark:text-sky-400 font-bold">(You)</span>
                         )}
-                      </button>
+                      </a>
                     )}
 
                     <span className="inline-flex items-center gap-1.5 tabular-nums">
-                      <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                      <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                       <span>{formatReportDate(report.createdAt)}</span>
                     </span>
                   </div>

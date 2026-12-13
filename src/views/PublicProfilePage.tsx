@@ -11,6 +11,8 @@ interface PublicProfilePageProps {
   currentUser: any;
   userCategory: 'student' | 'senior';
   onNavigate: (view: string) => void;
+  onBack?: () => void;
+  backTarget?: string;
   onSelectScamModule?: (scamType: string) => void;
 }
 

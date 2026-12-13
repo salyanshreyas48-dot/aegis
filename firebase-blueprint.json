@@ -196,6 +196,7 @@
         "modulesCompleted": { "type": "integer" },
         "badgesCount": { "type": "integer" },
         "badges": { "type": "array", "items": { "type": "object" } },
+        "badgeIds": { "type": "array", "items": { "type": "string" } },
         "joinDate": { "type": "string" },
         "bio": { "type": "string", "maxLength": 300 },
         "isPublic": { "type": "boolean" },

@@ -460,7 +460,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
         return res;
       });
       if (res?.isFallback) {
-        showToast('info', formatAiBusyMessage('evaluation', res.retryAfterSec));
+        showToast('info', formatAiBusyMessage('evaluation', res.retryAfterSec, res.code));
       } else if (res?.alreadyRewarded) {
         showToast('success', `AI feedback updated! Score ${res.score}/100 (module reward already claimed).`);
       } else {
@@ -1159,7 +1159,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                                 : 'Basic feedback'}
                             </span>
                             <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
-                              {formatAiBusyMessage('evaluation', evaluationResult.retryAfterSec)}{' '}
+                              {formatAiBusyMessage('evaluation', evaluationResult.retryAfterSec, evaluationResult.code)}{' '}
                               {evaluationResult.isPreview && !evaluationResult.alreadyRewarded
                                 ? 'Your XP reward and final score are not saved until AI evaluation succeeds.'
                                 : ''}

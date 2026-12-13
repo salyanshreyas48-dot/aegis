@@ -23,10 +23,29 @@ export class ApiClientError extends Error {
   }
 }
 
+export function isAiConfigErrorCode(code?: string | null): boolean {
+  return (
+    code === 'AI_NOT_CONFIGURED' ||
+    code === 'AI_CONFIG_ERROR' ||
+    code === 'AI_MODEL_NOT_FOUND'
+  );
+}
+
 export function formatAiBusyMessage(
   kind: 'evaluation' | 'scenario' | 'insights',
-  retryAfterSec?: number | null
+  retryAfterSec?: number | null,
+  code?: string | null
 ): string {
+  if (isAiConfigErrorCode(code)) {
+    if (kind === 'scenario') {
+      return "AI is temporarily unavailable. Here's a backup scenario for now.";
+    }
+    if (kind === 'insights') {
+      return "AI is temporarily unavailable. Here's a rule-based summary from your stats.";
+    }
+    return "AI is temporarily unavailable. Here's basic feedback for now.";
+  }
+
   const waitSec = typeof retryAfterSec === 'number' && retryAfterSec > 0 ? Math.ceil(retryAfterSec) : 30;
   if (kind === 'scenario') {
     return `The AI coach is busy. Here's a backup scenario, or try again in ${waitSec}s.`;
@@ -114,11 +133,13 @@ export async function parseApiErrorResponse(
       ? body.error.trim()
       : defaultMessage;
 
-  if (res.status === 429 && retryAfterSec) {
+  if (isAiConfigErrorCode(code)) {
+    message = 'AI is temporarily unavailable.';
+  } else if (res.status === 429 && retryAfterSec) {
     message = `The AI coach is busy right now. Please try again in ${retryAfterSec}s.`;
   } else if (res.status >= 500 && !body?.message) {
     message = retryAfterSec
-      ? `The AI coach is temporarily unavailable. Please try again in ${retryAfterSec}s.`
+      ? `AI is temporarily unavailable. Please try again in ${retryAfterSec}s.`
       : defaultMessage;
   }
 

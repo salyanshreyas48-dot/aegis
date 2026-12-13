@@ -13,9 +13,10 @@ import {
   EmailAuthProvider,
   updateProfile,
 } from 'firebase/auth';
-import { auth, googleProvider, authPersistenceReady, isFirestoreOfflineError } from '../config/firebase';
+import { auth, db, googleProvider, authPersistenceReady, isFirestoreOfflineError } from '../config/firebase';
 import { getWeekId } from '../utils/week';
 import { isRealFirebaseUser, readDemoSandbox } from '../utils/demoStore';
+import { computeUserBadgesFromProgress } from '../utils/badges';
 import {
   DEFAULT_NOTIFICATIONS,
   getInitialThemeMode,
@@ -33,7 +34,7 @@ import {
   generateWeeklyChallengeApi,
   getFriendlyErrorMessage,
 } from '../services/apiClient';
-import type { WriteBatch } from 'firebase/firestore';
+import { doc, getDoc, type WriteBatch } from 'firebase/firestore';
 import {
   commitActivityRewardBatch,
   deleteUserAccountRecords,
@@ -212,6 +213,56 @@ export function useAuthSession(params: {
               reduceMotion: profile.reduceMotion,
             });
             setNeedCategorySelection(false);
+
+            // Backfill publicProfiles badgeIds/badgesCount/modulesCompleted for existing accounts
+            void (async () => {
+              try {
+                const pubSnap = await getDoc(doc(db, 'publicProfiles', activeUser.uid));
+                const expectedBadgeIds = computeUserBadgesFromProgress(progressList, {
+                  xp: profile.xp,
+                  streak: profile.streak,
+                  longestStreak: profile.longestStreak,
+                })
+                  .filter((b) => b.unlocked)
+                  .map((b) => b.id);
+                const expectedModulesCompleted = progressList.filter(
+                  (p: any) => p?.status === 'completed'
+                ).length;
+                const pubData = pubSnap.exists() ? pubSnap.data() : null;
+                const storedBadgeIds: string[] = Array.isArray(pubData?.badgeIds)
+                  ? pubData.badgeIds
+                  : [];
+                const badgesMatch =
+                  Array.isArray(pubData?.badgeIds) &&
+                  storedBadgeIds.length === expectedBadgeIds.length &&
+                  expectedBadgeIds.every((id, idx) => storedBadgeIds[idx] === id);
+                const needsBackfill =
+                  !pubData ||
+                  !badgesMatch ||
+                  Number(pubData.badgesCount ?? -1) !== expectedBadgeIds.length ||
+                  Number(pubData.modulesCompleted ?? -1) !== expectedModulesCompleted ||
+                  Number(pubData.xp ?? -1) !== Number(profile.xp || 0);
+
+                if (needsBackfill) {
+                  await syncPublicProfile({
+                    uid: activeUser.uid,
+                    displayName: profile.displayName,
+                    avatarUrl: profile.avatarUrl || '',
+                    category: profile.category,
+                    xp: profile.xp,
+                    streak: profile.streak,
+                    longestStreak: profile.longestStreak,
+                    bio: profile.bio || '',
+                    createdAt: profile.createdAt,
+                    isPublic:
+                      typeof pubData?.isPublic === 'boolean' ? pubData.isPublic : profile.isPublic,
+                    progressList,
+                  });
+                }
+              } catch {
+                // Ignore background backfill failures (e.g., offline mode)
+              }
+            })();
           } else {
             setNeedCategorySelection(true);
           }
@@ -219,6 +270,7 @@ export function useAuthSession(params: {
         } else {
           // Demo Guest uses isolated local sandbox only (never touches other users' Firestore data)
           const sandbox = readDemoSandbox();
+          const demoProgress = sandbox.progress || [];
           if (sandbox.profile?.category) {
             const profile = buildProfileFromDoc(activeUser, sandbox.profile);
             setUserProfile(profile);
@@ -235,10 +287,51 @@ export function useAuthSession(params: {
               reduceMotion: profile.reduceMotion,
             });
             setNeedCategorySelection(false);
+
+            try {
+              const demoKey = 'aegis_demo_public_profiles';
+              const store = JSON.parse(localStorage.getItem(demoKey) || '{}');
+              const existingDemoPub = store[activeUser.uid];
+              const expectedBadgeIds = computeUserBadgesFromProgress(demoProgress, {
+                xp: profile.xp,
+                streak: profile.streak,
+                longestStreak: profile.longestStreak,
+              })
+                .filter((b) => b.unlocked)
+                .map((b) => b.id);
+              const storedBadgeIds: string[] = Array.isArray(existingDemoPub?.badgeIds)
+                ? existingDemoPub.badgeIds
+                : [];
+              const badgesMatch =
+                Array.isArray(existingDemoPub?.badgeIds) &&
+                storedBadgeIds.length === expectedBadgeIds.length &&
+                expectedBadgeIds.every((id, idx) => storedBadgeIds[idx] === id);
+              if (
+                !existingDemoPub ||
+                !badgesMatch ||
+                Number(existingDemoPub.badgesCount ?? -1) !== expectedBadgeIds.length
+              ) {
+                void syncPublicProfile({
+                  uid: activeUser.uid,
+                  displayName: profile.displayName,
+                  avatarUrl: profile.avatarUrl || '',
+                  category: profile.category,
+                  xp: profile.xp,
+                  streak: profile.streak,
+                  longestStreak: profile.longestStreak,
+                  bio: profile.bio || '',
+                  createdAt: profile.createdAt,
+                  isPublic: profile.isPublic,
+                  progressList: demoProgress,
+                });
+              }
+            } catch {
+              // Ignore demo backfill errors
+            }
           } else {
             setNeedCategorySelection(true);
           }
-          setUserProgress(sandbox.progress || []);
+          setUserProgress(demoProgress);
         }
       } catch (e: any) {
         if (isFirestoreOfflineError(e)) {
@@ -432,6 +525,7 @@ export function useAuthSession(params: {
       bio: payload.bio,
       createdAt: payload.createdAt,
       isPublic: true,
+      progressList: [],
     });
     const profile = buildProfileFromDoc(user, payload);
     setUserProfile(profile);
@@ -526,10 +620,8 @@ export function useAuthSession(params: {
       },
     });
 
-    setUserProgress((prev) => {
-      const filtered = prev.filter((p) => p.moduleId !== moduleId);
-      return [...filtered, payload];
-    });
+    const nextProgress = [...userProgress.filter((p) => p.moduleId !== moduleId), payload];
+    setUserProgress(nextProgress);
     setUserStats((prev) => ({
       ...prev,
       xp: committed.xp,
@@ -560,6 +652,7 @@ export function useAuthSession(params: {
         bio: userProfile?.bio || '',
         createdAt: userProfile?.createdAt || nowIso,
         isPublic: userProfile?.isPublic ?? false,
+        progressList: nextProgress,
       });
 
       return { xpEarned, isNewLesson: true };
@@ -683,10 +776,8 @@ export function useAuthSession(params: {
             }
           : prev
       );
-      setUserProgress((prev) => {
-        const filtered = prev.filter((p) => p.moduleId !== selectedModule.id);
-        return [...filtered, payload];
-      });
+      const nextProgress = [...userProgress.filter((p) => p.moduleId !== selectedModule.id), payload];
+      setUserProgress(nextProgress);
 
       await syncPublicProfile({
         uid: user.uid,
@@ -699,6 +790,7 @@ export function useAuthSession(params: {
         bio: userProfile?.bio || '',
         createdAt: userProfile?.createdAt || nowIso,
         isPublic: userProfile?.isPublic ?? false,
+        progressList: nextProgress,
       });
 
       return normalizedEval;
@@ -899,6 +991,7 @@ export function useAuthSession(params: {
         bio: userProfile?.bio || '',
         createdAt: userProfile?.createdAt || nowIso,
         isPublic: userProfile?.isPublic ?? false,
+        progressList: userProgress,
       });
     } finally {
       rewardLocksRef.current.delete(logId);
@@ -919,6 +1012,7 @@ export function useAuthSession(params: {
       bio: updatedFields.bio !== undefined ? updatedFields.bio : (userProfile?.bio || ''),
       createdAt: userProfile?.createdAt || new Date().toISOString(),
       isPublic: updatedFields.isPublic !== undefined ? updatedFields.isPublic : (userProfile?.isPublic ?? false),
+      progressList: userProgress,
     });
 
     if (auth.currentUser && updatedFields.displayName && auth.currentUser.displayName !== updatedFields.displayName) {
@@ -994,6 +1088,7 @@ export function useAuthSession(params: {
         bio: userProfile?.bio || '',
         createdAt: userProfile?.createdAt || new Date().toISOString(),
         isPublic: userProfile?.isPublic ?? false,
+        progressList: [],
       });
       showAppToast('success', 'Your learning progress, XP, and streak have been reset.');
     } catch (err) {
