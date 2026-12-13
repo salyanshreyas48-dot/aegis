@@ -175,6 +175,71 @@ export const DAILY_SCENARIO_BANK: DailyScenarioItem[] = [
     difficulty: 'Intermediate',
     maxXp: 150,
   },
+  {
+    scenarioKey: 'daily-lottery-customs-clearance',
+    scamType: 'lottery_scam',
+    channel: 'WhatsApp',
+    senderLabel: 'International Prize Desk',
+    title: 'Unexpected Lucky Draw Customs Fee',
+    description: 'A message with an official-looking certificate claims your mobile number won $500,000 and requests a gift card to release the funds.',
+    messageContent: '"CONGRATULATIONS! Your mobile number won $500,000 in the Global Consumer Draw. Send $120 in Apple Gift Cards for customs clearance tax to receive your cheque today."',
+    redFlags: ['Claiming you won a lottery you never entered', 'Demanding an upfront tax or processing fee via gift cards', 'Official brand watermark pasted on an informal WhatsApp message'],
+    correctAction: 'Delete and block the sender. Never pay upfront fees or send gift cards to claim an unexpected prize.',
+    difficulty: 'Beginner',
+    maxXp: 150,
+  },
+  {
+    scenarioKey: 'daily-romance-customs-emergency',
+    scamType: 'romance_scam',
+    channel: 'Social DM',
+    senderLabel: 'Dr. Marcus Vance',
+    title: 'Online Match Urgent Customs Wire',
+    description: 'Someone you met online three weeks ago declines video calls and asks for urgent wire help for a stuck shipment.',
+    messageContent: '"My satellite Wi-Fi blocks live video, darling. My medical equipment is held at airport customs—please wire $950 right now and I will pay you back when my flight lands!"',
+    redFlags: ['Repeated excuses avoiding live video calls', 'Rapid emotional attachment from an online-only stranger', 'Urgent request to wire money or send gift cards for customs'],
+    correctAction: 'Never send money, gift cards, or wire transfers to anyone you have not verified in real life, and block suspicious profiles.',
+    difficulty: 'Intermediate',
+    maxXp: 150,
+  },
+  {
+    scenarioKey: 'daily-instant-loan-contacts',
+    scamType: 'loan_app_fraud',
+    channel: 'Fake Website',
+    senderLabel: 'QuickCash5Min',
+    title: 'Zero-Paperwork Loan Permission Trap',
+    description: 'An instant loan app advertises approval in 5 minutes but demands full access to your smartphone contacts and photos.',
+    messageContent: 'INSTALL QUICKCASH5MIN: $500 disbursed in 5 minutes with zero income proof! Tap Allow for Contacts, SMS, Call Logs, and Photo Gallery to activate fast credit.',
+    redFlags: ['Demanding access to contacts, call logs, and photos', 'Promising instant loans with zero documentation or checks', 'High risk of extortion or contact harassment if payments are delayed'],
+    correctAction: 'Uninstall or cancel immediately without granting permissions; borrow only from regulated banks or licensed lenders.',
+    difficulty: 'Intermediate',
+    maxXp: 150,
+  },
+  {
+    scenarioKey: 'daily-sextortion-bitcoin-threat',
+    scamType: 'sextortion',
+    channel: 'Email',
+    senderLabel: 'Anonymous Blackmailer',
+    title: 'Recorded Video Blackmail Threat',
+    description: 'An anonymous sender claims they recorded you via webcam and threatens to message your social contacts unless you pay Bitcoin.',
+    messageContent: '"We filmed your private screen and exported all your social contacts. Transfer $800 in Bitcoin within 24 hours to the wallet below or we send it to everyone."',
+    redFlags: ['Threatening to leak private video to family or social contacts', 'Demanding untraceable cryptocurrency (Bitcoin) under a 24-hour deadline', 'Mass extortion script designed to trigger panic without proof'],
+    correctAction: 'Do not pay or negotiate—paying leads to more demands. Preserve screenshots, block the sender, tighten account privacy, and report to cybercrime authorities.',
+    difficulty: 'Intermediate',
+    maxXp: 150,
+  },
+  {
+    scenarioKey: 'daily-general-unknown-urgency',
+    scamType: 'unknown',
+    channel: 'SMS',
+    senderLabel: 'VERIFY-DESK',
+    title: 'Unverified Account Lock Warning',
+    description: 'A generic alert warns of immediate penalties unless you reply with personal details or open a shortened web link.',
+    messageContent: 'URGENT NOTICE: Unusual activity flagged on your profile. Confirm your full details within 1 hour at http://tinyurl.com/verify-now-case to prevent suspension.',
+    redFlags: ['Generic greeting with no verifiable organization details', 'Urgent 1-hour deadline to pressure quick action', 'Shortened external URL masking the real website'],
+    correctAction: 'Stop and do not click the link. Verify independently using the official app, bookmarked website, or trusted phone number.',
+    difficulty: 'Beginner',
+    maxXp: 150,
+  },
 ];
 
 export interface WeeklyScenarioStep {
@@ -460,6 +525,155 @@ export const WEEKLY_SCENARIO_BANK: WeeklyScenarioItem[] = [
   },
 ];
 
+export const MODULE_SCENARIO_RUBRICS: Record<
+  string,
+  { redFlags: string[]; correctAction: string }
+> = {
+  phishing: {
+    redFlags: [
+      'Spoofed non-official sender domain (bank-security-verify.com)',
+      'Artificial 2-hour suspension panic deadline',
+      'Link urging immediate login verification from an email',
+    ],
+    correctAction:
+      'Do not click the email link. Open your official banking app or bookmarked website directly and report the phishing email.',
+  },
+  upi_fraud: {
+    redFlags: [
+      'Buyer claiming you must scan a QR code to receive money',
+      'Asking you to enter your UPI PIN to accept an incoming transfer',
+      'Rushing the payment without verifiable bank credit',
+    ],
+    correctAction:
+      'Refuse to scan the QR code and never enter your UPI PIN to receive funds—PIN entry always sends money out.',
+  },
+  fake_job: {
+    redFlags: [
+      'Unrealistic $180/day pay for simple product rating tasks',
+      'Asking for an upfront crypto deposit to unlock VIP payouts',
+      'Recruiting exclusively through WhatsApp without formal vetting',
+    ],
+    correctAction:
+      'Stop replying and block the recruiter; legitimate employers never charge deposits or cryptocurrency to release wages.',
+  },
+  lottery_scam: {
+    redFlags: [
+      'Claiming you won a lottery or lucky draw you never entered',
+      'Requesting $120 in gift cards for customs clearance',
+      'Informal messaging attachment using an official-looking PDF',
+    ],
+    correctAction:
+      'Ignore and block the sender; never pay upfront fees or send gift cards to claim an unexpected prize.',
+  },
+  otp_fraud: {
+    redFlags: [
+      'Caller creating panic with a 10-minute deactivation deadline',
+      'Requesting a 6-digit SMS OTP aloud over the phone',
+      'Legitimate bank staff never ask for OTPs or PINs',
+    ],
+    correctAction:
+      'Hang up immediately without sharing the OTP, and call the official helpline on the back of your bank card.',
+  },
+  romance_scam: {
+    redFlags: [
+      'Declining live video calls repeatedly after rapid online bonding',
+      'Urgent overseas customs crisis after only three weeks',
+      'Asking for wire transfers or gift cards',
+    ],
+    correctAction:
+      'Refuse to wire money or buy gift cards for someone you have not met offline, block the account, and report it.',
+  },
+  fake_kyc: {
+    redFlags: [
+      'Threatening immediate 9:30 PM electricity disconnection',
+      'Instructing you to call a personal mobile number',
+      'Asking to install AnyDesk remote access software',
+    ],
+    correctAction:
+      'Never call personal numbers or install remote access apps; verify your bill directly in your official utility app.',
+  },
+  tech_support: {
+    redFlags: [
+      'Flashing full-screen browser alert locking the screen',
+      'Displaying a toll-free support phone number inside a browser popup',
+      'Scare tactics claiming immediate file loss',
+    ],
+    correctAction:
+      'Force-close the browser (Task Manager / Force Quit), never call the popup number, and run built-in antivirus protection.',
+  },
+  crypto_scam: {
+    redFlags: [
+      'Promising guaranteed 4% daily returns with zero risk',
+      'Multi-level referral bonuses for recruiting friends',
+      'Unregulated trading bot outside licensed brokerages',
+    ],
+    correctAction:
+      'Decline the pitch and never deposit funds into guaranteed-return or recruitment-based crypto pools.',
+  },
+  social_impersonation: {
+    redFlags: [
+      'Message coming from a brand-new backup account',
+      'Claiming old account was hacked plus lost wallet emergency',
+      'Urgent request to transfer $200 without voice verification',
+    ],
+    correctAction:
+      'Call or message your friend on their real saved phone number before sending anything, and report the cloned profile.',
+  },
+  fake_shopping: {
+    redFlags: [
+      '85% off flagship electronics price that is too good to be true',
+      'Newly registered .shop domain with no return address',
+      'Accepting prepaid card entry only without buyer protection',
+    ],
+    correctAction:
+      'Close the site without entering card details, verify seller reviews independently, and shop only from trusted merchants.',
+  },
+  loan_app_fraud: {
+    redFlags: [
+      'Zero-paperwork instant loan in 5 minutes',
+      'Demanding invasive access to contacts, SMS, and photo gallery',
+      'High risk of blackmail and contact harassment',
+    ],
+    correctAction:
+      'Do not install or grant contact/photo permissions; borrow only from regulated banks or licensed financial institutions.',
+  },
+  sextortion: {
+    redFlags: [
+      'Blackmail threat claiming recorded webcam video',
+      'Threatening to send material to your social contacts',
+      'Demanding $800 in Bitcoin within 24 hours',
+    ],
+    correctAction:
+      'Do not pay or engage with blackmailers. Save evidence, block the sender, secure account privacy, and report to cybercrime authorities.',
+  },
+  deepfake_scam: {
+    redFlags: [
+      'Caller sounding like a relative in an urgent car crash crisis',
+      'Insisting on secrecy from other family members',
+      'Demanding an immediate bail money wire transfer',
+    ],
+    correctAction:
+      'Hang up calmly, call your family member directly on their known number, and confirm with a family safe word.',
+  },
+  malware_apps: {
+    redFlags: [
+      'Direct .apk download link delivered via SMS',
+      'Bypassing official Google Play or Apple App Store',
+      'Claiming a mandatory banking update via text link',
+    ],
+    correctAction:
+      'Never install .apk files from SMS or chat links; update banking apps only inside official app stores.',
+  },
+  unknown: {
+    redFlags: [
+      'Unsolicited urgency or pressure to act immediately',
+      'Unverified links, personal numbers, or requests for money/codes',
+    ],
+    correctAction:
+      'Stop, refuse to share codes or send money, and verify directly through official websites, apps, or saved numbers.',
+  },
+};
+
 export function pickUnseenDailyScenario(
   completedTopics: string[],
   seenKeys: string[],
@@ -499,32 +713,72 @@ export function pickUnseenWeeklyScenario(
   return pool[0];
 }
 
-export function evaluateChallengeDeterministically(opts: {
-  challengeType: 'daily' | 'weekly';
+export function evaluateWithBasicRubric(opts: {
+  challengeType: 'scenario' | 'daily' | 'weekly';
+  scamType?: string;
   userResponses: string[];
-  redFlags: string[];
-  correctAction: string;
+  redFlags?: string[];
+  correctAction?: string;
 }) {
-  const combined = opts.userResponses.join(' ').toLowerCase();
-  const maxXp = opts.challengeType === 'weekly' ? 500 : 150;
+  const rubric = MODULE_SCENARIO_RUBRICS[String(opts.scamType || '').trim()] || MODULE_SCENARIO_RUBRICS.unknown;
+  const effectiveRedFlags =
+    Array.isArray(opts.redFlags) && opts.redFlags.length > 0 ? opts.redFlags : rubric.redFlags;
+  const effectiveAction =
+    String(opts.correctAction || '').trim() || rubric.correctAction;
 
+  const rawCombined = opts.userResponses.join(' ').trim();
+  const combined = rawCombined.toLowerCase();
+
+  // Safety checks against scammer playbook
   const safetySignals = [
-    { match: /(ignore|delete|close|hang up|disconnect|block|report)/, label: 'Stopping engagement & blocking the scammer' },
-    { match: /(official|bank app|branch|website|helpline|back of|known number|verify|confirm|call back)/, label: 'Verifying independently via official channels' },
-    { match: /(never|don't|do not|refuse|not share|keep private).{0,30}(otp|pin|password|cvv|qr|code|card|money|gift|crypto|apk|anydesk|remote)/, label: 'Protecting credentials, OTPs, and payments' },
-    { match: /(urgent|panic|pressure|domain|link|bit\.ly|url|shortened|fake|spoof|deposit|tax|fee)/, label: 'Identifying urgency or technical red flags' },
+    {
+      match: /(ignore|delete|close|hang up|disconnect|block|report|refuse|decline|avoid|don't reply|do not reply)/,
+      label: 'Stopping contact and avoiding scammer traps',
+    },
+    {
+      match: /(official|bank app|branch|bookmark|helpline|back of|known number|saved number|verify|confirm|call back|regulator|play store|app store)/,
+      label: 'Verifying independently via trusted official channels',
+    },
+    {
+      match: /(never|don't|do not|not share|keep private|won't|refuse|no one).{0,40}(otp|pin|password|cvv|qr|code|card|money|gift|crypto|bitcoin|usdt|apk|anydesk|teamviewer|remote|wire|transfer|permission|contacts)/,
+      label: 'Protecting credentials, payments, and device permissions',
+    },
+    {
+      match: /(urgent|panic|deadline|pressure|domain|link|bit\.ly|tinyurl|url|shortened|fake|spoof|scam|deposit|tax|fee|video call|safe word|cloned)/,
+      label: 'Identifying urgency or technical red flags',
+    },
   ];
+
+  // Safe-action token matching from the scenario's correctAction
+  const actionTokens = effectiveAction
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !['with', 'that', 'this', 'from', 'your', 'only', 'never', 'them'].includes(w));
+  const actionHits = actionTokens.filter((tok) => combined.includes(tok)).length;
+  const actionRatio = actionTokens.length > 0 ? Math.min(1, actionHits / Math.max(2, Math.ceil(actionTokens.length * 0.45))) : 0.4;
+
+  // Detect risky compliance without negation (e.g., "I will share the OTP" / "I'll click the link and pay")
+  const hasNegatedRisk =
+    /(never|don't|do not|won't|would not|should not|not|refuse|avoid).{0,35}(click|share|read|scan|enter|pay|send|wire|install|download|approve|grant)/i.test(
+      rawCombined
+    );
+  const showsUnsafeCompliance =
+    !hasNegatedRisk &&
+    /\b(i will|i'll|ill|click(ed)?\s+(the\s+)?link|share\s+(the\s+)?otp|read\s+(the\s+)?otp|scan\s+(the\s+)?qr|enter\s+(my\s+)?pin|send\s+(the\s+)?(money|gift card|crypto|bitcoin)|install\s+(anydesk|the\s+apk))\b/i.test(
+      rawCombined
+    );
 
   const matchedSignals = safetySignals.filter((s) => s.match.test(combined));
   const caughtFlags: string[] = [];
   const missedFlags: string[] = [];
 
-  for (const flag of opts.redFlags) {
+  for (const flag of effectiveRedFlags) {
     const tokens = flag
       .toLowerCase()
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 4 && !['with', 'that', 'this', 'from', 'your', 'about', 'into'].includes(w));
+      .filter((w) => w.length >= 4 && !['with', 'that', 'this', 'from', 'your', 'about', 'into', 'asking'].includes(w));
     const hit = tokens.some((tok) => combined.includes(tok));
     if (hit) {
       caughtFlags.push(flag);
@@ -533,31 +787,47 @@ export function evaluateChallengeDeterministically(opts: {
     }
   }
 
-  const lengthFactor = Math.min(1, combined.trim().length / (opts.challengeType === 'weekly' ? 140 : 60));
-  const signalScore = matchedSignals.length * 14; // up to 56
-  const flagScore = opts.redFlags.length > 0 ? Math.round((caughtFlags.length / opts.redFlags.length) * 30) : 20;
-  const rawScore = Math.round(14 + lengthFactor * 10 + signalScore + flagScore);
-  const score = Math.min(98, Math.max(45, rawScore));
+  const targetLength = opts.challengeType === 'weekly' ? 140 : 60;
+  const lengthFactor = Math.min(1, rawCombined.length / targetLength);
+  const signalScore = matchedSignals.length * 10; // up to 40
+  const flagScore =
+    effectiveRedFlags.length > 0
+      ? Math.round((caughtFlags.length / effectiveRedFlags.length) * 20)
+      : 10; // up to 20
+  const actionScore = Math.round(actionRatio * 12); // up to 12
+  const penalty = showsUnsafeCompliance ? 25 : 0;
 
-  const minXp = opts.challengeType === 'weekly' ? 200 : 60;
-  const xpAwarded = Math.round(minXp + ((maxXp - minXp) * score) / 100);
+  // Modest score cap (max 80, never full marks by default during fallback)
+  const rawScore = Math.round(12 + lengthFactor * 6 + signalScore + flagScore + actionScore - penalty);
+  const score = Math.min(80, Math.max(25, rawScore));
 
-  const whatTheyDidRight =
-    matchedSignals.length > 0
-      ? `Strong defense instincts: you focused on ${matchedSignals.map((m) => m.label.toLowerCase()).join(', ')}.`
-      : 'You engaged with the scenario thoughtfully and took time to plan a response before acting.';
+  // Modest XP proportional to fallback score (strictly within Firestore rule bounds)
+  let xpAwarded = 60;
+  if (opts.challengeType === 'weekly') {
+    xpAwarded = Math.min(400, Math.max(200, Math.round(200 + (200 * score) / 80)));
+  } else if (opts.challengeType === 'daily') {
+    xpAwarded = Math.min(120, Math.max(60, Math.round(60 + (60 * score) / 80)));
+  } else {
+    xpAwarded = Math.min(100, Math.max(40, Math.round(40 + (60 * score) / 80)));
+  }
 
-  const whatToImprove =
-    missedFlags.length > 0
-      ? `Next time, explicitly call out red flags like: ${missedFlags[0]}. Also remember: ${opts.correctAction}`
-      : `Great awareness! Always pair spotting red flags with reporting the attempt to protect others.`;
+  const whatTheyDidRight = showsUnsafeCompliance
+    ? 'You wrote out a concrete action, though it included a risky step that scammers exploit.'
+    : matchedSignals.length > 0
+    ? `Basic check noted key habits: ${matchedSignals.map((m) => m.label.toLowerCase()).join(', ')}.`
+    : 'You reviewed the scenario and outlined a response before taking action.';
 
-  const feedback =
-    score >= 85
-      ? `Outstanding work! You saw through the social-engineering pressure and protected your account with the right safety protocol.`
-      : score >= 68
-      ? `Solid defense! You identified key risks, and reviewing the missed cues below will sharpen your instincts even further.`
-      : `Good effort practicing this scenario. Review the missed red flags and recommended action plan below before your next challenge.`;
+  const whatToImprove = showsUnsafeCompliance
+    ? `Avoid clicking links, sharing codes, installing unverified tools, or sending payment. Recommended action: ${effectiveAction}`
+    : missedFlags.length > 0
+    ? `Call out red flags like "${missedFlags[0]}". Recommended action: ${effectiveAction}`
+    : `Pair spotting red flags with independent verification. Recommended action: ${effectiveAction}`;
+
+  const feedback = showsUnsafeCompliance
+    ? 'Basic feedback: Your answer appears to follow part of the scammer request. Review the safe action steps below before retrying.'
+    : score >= 68
+    ? 'Basic feedback: Solid defensive instincts based on our checklist. Retry in a moment if you want personalized AI coach notes.'
+    : 'Basic feedback: Partial coverage of the key red flags and safe steps. Review the checklist items below and consider retrying when AI is back.';
 
   return {
     score,
@@ -567,5 +837,17 @@ export function evaluateChallengeDeterministically(opts: {
     redFlagsCaught: caughtFlags,
     missedRedFlags: missedFlags,
     feedback,
+    isFallback: true,
+    feedbackMode: 'basic' as const,
   };
+}
+
+export function evaluateChallengeDeterministically(opts: {
+  challengeType: 'daily' | 'weekly';
+  scamType?: string;
+  userResponses: string[];
+  redFlags: string[];
+  correctAction: string;
+}) {
+  return evaluateWithBasicRubric(opts);
 }

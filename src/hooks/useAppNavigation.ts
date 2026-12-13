@@ -41,7 +41,11 @@ export function useAppNavigation(params: {
     if (authLoading) {
       document.title = 'Loading · Aegis';
     } else if (!user) {
-      document.title = 'Sign In · Aegis';
+      if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+        document.title = 'Sign In · Aegis';
+      } else {
+        document.title = 'Aegis – Online Scam Education & Digital Safety Platform';
+      }
     } else if (needCategorySelection) {
       document.title = 'Choose Profile · Aegis';
     } else {
@@ -58,12 +62,14 @@ export function useAppNavigation(params: {
       const slug = getPathSlug();
       if (isProtectedView(slug)) {
         sessionStorage.setItem('aegis_intended_route', slug);
-        setAuthNotice((prev) =>
-          prev || { type: 'info', text: 'Please sign in to access that section.' }
-        );
-      }
-      if (window.location.pathname !== '/login') {
-        window.history.replaceState(null, '', '/login');
+        setAuthNotice({ type: 'info', text: 'Sign in to continue' });
+        if (window.location.pathname !== '/') {
+          window.history.replaceState(null, '', '/');
+        }
+      } else if (slug === 'login') {
+        // Public sign-in modal entry
+      } else if (!slug || slug === 'modules') {
+        // Public browse entry
       }
       return;
     }

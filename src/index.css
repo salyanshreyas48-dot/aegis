@@ -3,52 +3,174 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Outfit", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* ==========================================================================
-   Aegis Unified Design System Tokens (Light & Dark)
+   Aegis Design System Tokens — Light Default, Dark, Senior & High Contrast
    ========================================================================== */
 :root {
   color-scheme: light;
-  --aegis-canvas: #f8fafc;
+
+  /* Colour Tokens — Soft off-white canvas, white cards, deep indigo primary, teal accent */
+  --aegis-canvas: #f7f8fc;
   --aegis-surface: #ffffff;
-  --aegis-surface-muted: #f1f5f9;
-  --aegis-border: #e2e8f0;
-  --aegis-border-strong: #cbd5e1;
+  --aegis-surface-muted: #eef1f8;
+  --aegis-surface-subtle: #f3f5fb;
+  --aegis-border: #e1e6f0;
+  --aegis-border-strong: #c7d0e2;
+
   --aegis-text: #0f172a;
   --aegis-text-secondary: #334155;
-  --aegis-text-muted: #475569;
-  --aegis-accent: #0284c7;
-  --aegis-accent-hover: #0369a1;
-  --aegis-focus: #0284c7;
+  --aegis-text-muted: #526077;
+
+  --aegis-primary: #3730a3;
+  --aegis-primary-hover: #312e81;
+  --aegis-primary-soft: #eef2ff;
+  --aegis-primary-ink: #3730a3;
+  --aegis-on-primary: #ffffff;
+
+  --aegis-accent: #0d9488;
+  --aegis-accent-hover: #0f766e;
+  --aegis-accent-soft: #f0fdfa;
+  --aegis-accent-ink: #0f766e;
+
+  --aegis-success: #15803d;
+  --aegis-success-soft: #f0fdf4;
+  --aegis-warning: #d97706;
+  --aegis-warning-soft: #fffbeb;
+  --aegis-danger: #dc2626;
+  --aegis-danger-soft: #fef2f2;
+  --aegis-focus: #3730a3;
+
+  /* Type Scale Tokens */
+  --aegis-text-xs: 0.75rem;
+  --aegis-text-sm: 0.875rem;
+  --aegis-text-base: 1rem;
+  --aegis-text-lg: 1.125rem;
+  --aegis-text-xl: 1.25rem;
+  --aegis-text-2xl: 1.5rem;
+  --aegis-text-3xl: 1.875rem;
+  --aegis-text-display: 2.25rem;
+
+  /* Spacing Tokens */
+  --aegis-space-1: 0.25rem;
+  --aegis-space-2: 0.5rem;
+  --aegis-space-3: 0.75rem;
+  --aegis-space-4: 1rem;
+  --aegis-space-5: 1.25rem;
+  --aegis-space-6: 1.5rem;
+  --aegis-space-8: 2rem;
+  --aegis-space-10: 2.5rem;
+  --aegis-space-12: 3rem;
+
+  /* Radius Tokens */
+  --aegis-radius-sm: 0.5rem;
+  --aegis-radius-md: 0.75rem;
+  --aegis-radius-lg: 1rem;
+  --aegis-radius-xl: 1.25rem;
+  --aegis-radius-2xl: 1.5rem;
+
+  /* Elevation & Shadow Tokens */
+  --aegis-shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --aegis-shadow-card: 0 1px 3px 0 rgb(30 27 75 / 0.05), 0 1px 2px -1px rgb(15 23 42 / 0.04);
+  --aegis-shadow-lift: 0 12px 28px -12px rgb(55 48 163 / 0.18), 0 4px 10px -4px rgb(13 148 136 / 0.08);
+  --aegis-shadow-popover: 0 20px 40px -15px rgb(15 23 42 / 0.14);
+
+  /* Motion Tokens */
+  --aegis-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --aegis-duration-fast: 140ms;
+  --aegis-duration-base: 200ms;
+  --aegis-duration-slow: 420ms;
 }
 
+/* Polished Dark Theme */
 html.dark {
   color-scheme: dark;
-  --aegis-canvas: #020617;
-  --aegis-surface: #0f172a;
-  --aegis-surface-muted: #1e293b;
-  --aegis-border: #1e293b;
-  --aegis-border-strong: #334155;
+  --aegis-canvas: #090d1a;
+  --aegis-surface: #11182b;
+  --aegis-surface-muted: #182138;
+  --aegis-surface-subtle: #141c30;
+  --aegis-border: #232e4d;
+  --aegis-border-strong: #364670;
+
   --aegis-text: #f8fafc;
   --aegis-text-secondary: #cbd5e1;
   --aegis-text-muted: #94a3b8;
-  --aegis-accent: #38bdf8;
-  --aegis-accent-hover: #0ea5e9;
-  --aegis-focus: #38bdf8;
+
+  --aegis-primary: #6366f1;
+  --aegis-primary-hover: #818cf8;
+  --aegis-primary-soft: rgb(99 102 241 / 0.16);
+  --aegis-primary-ink: #a5b4fc;
+  --aegis-on-primary: #ffffff;
+
+  --aegis-accent: #2dd4bf;
+  --aegis-accent-hover: #14b8a6;
+  --aegis-accent-soft: rgb(45 212 191 / 0.14);
+  --aegis-accent-ink: #5eead4;
+
+  --aegis-success: #4ade80;
+  --aegis-success-soft: rgb(34 197 94 / 0.14);
+  --aegis-warning: #fbbf24;
+  --aegis-warning-soft: rgb(245 158 11 / 0.14);
+  --aegis-danger: #f87171;
+  --aegis-danger-soft: rgb(239 68 68 / 0.14);
+  --aegis-focus: #818cf8;
+
+  --aegis-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  --aegis-shadow-card: 0 2px 6px 0 rgb(0 0 0 / 0.32);
+  --aegis-shadow-lift: 0 14px 30px -12px rgb(0 0 0 / 0.55);
+  --aegis-shadow-popover: 0 20px 44px -14px rgb(0 0 0 / 0.65);
 }
 
+/* Senior Mode Variant — High legibility, clear spacing, 48px+ targets */
+html.senior-mode {
+  font-size: 18px;
+  --aegis-border: #cbd5e1;
+  --aegis-border-strong: #94a3b8;
+  --aegis-text-muted: #334155;
+}
+
+html.dark.senior-mode {
+  --aegis-border: #334155;
+  --aegis-border-strong: #475569;
+  --aegis-text-muted: #cbd5e1;
+}
+
+/* High Contrast Variant (Light & Dark) */
 html.high-contrast {
-  --aegis-border: #94a3b8;
-  --aegis-border-strong: #64748b;
-  filter: contrast(1.12);
+  --aegis-canvas: #eef1f7;
+  --aegis-surface: #ffffff;
+  --aegis-surface-muted: #e2e8f0;
+  --aegis-border: #64748b;
+  --aegis-border-strong: #334155;
+  --aegis-text: #000000;
+  --aegis-text-secondary: #0f172a;
+  --aegis-text-muted: #1e293b;
+  --aegis-primary: #1e1b4b;
+  --aegis-primary-hover: #312e81;
+  --aegis-primary-ink: #1e1b4b;
+  --aegis-accent: #0f766e;
+  --aegis-accent-ink: #115e59;
+  --aegis-focus: #1e1b4b;
 }
 
 html.dark.high-contrast {
   --aegis-canvas: #000000;
-  --aegis-border: #475569;
-  --aegis-border-strong: #64748b;
+  --aegis-surface: #0a0f1c;
+  --aegis-surface-muted: #141c2f;
+  --aegis-border: #64748b;
+  --aegis-border-strong: #94a3b8;
+  --aegis-text: #ffffff;
+  --aegis-text-secondary: #f1f5f9;
+  --aegis-text-muted: #e2e8f0;
+  --aegis-primary: #818cf8;
+  --aegis-primary-hover: #a5b4fc;
+  --aegis-primary-ink: #c7d2fe;
+  --aegis-accent: #2dd4bf;
+  --aegis-accent-ink: #5eead4;
+  --aegis-focus: #a5b4fc;
 }
 
 body {
@@ -61,69 +183,116 @@ body {
 h1,
 h2,
 h3 {
+  font-family: var(--font-display);
   text-wrap: balance;
 }
 
 /* ==========================================================================
-   Reusable Design System Surface, Card & Control Classes
+   Design System Surfaces, Buttons, Inputs & Patterns
    ========================================================================== */
 .aegis-card {
   background-color: var(--aegis-surface);
   border: 1px solid var(--aegis-border);
-  border-radius: 1.25rem;
-  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
-}
-
-html.dark .aegis-card {
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  border-radius: var(--aegis-radius-xl);
+  box-shadow: var(--aegis-shadow-card);
 }
 
 .aegis-card-interactive {
   background-color: var(--aegis-surface);
   border: 1px solid var(--aegis-border);
-  border-radius: 1.25rem;
-  box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, box-shadow 160ms ease;
+  border-radius: var(--aegis-radius-xl);
+  box-shadow: var(--aegis-shadow-card);
+  transition:
+    transform var(--aegis-duration-fast) var(--aegis-ease),
+    border-color var(--aegis-duration-fast) ease,
+    box-shadow var(--aegis-duration-base) var(--aegis-ease);
 }
 
 .aegis-card-interactive:hover {
   transform: translateY(-2px);
-  border-color: rgb(56 189 248 / 0.6);
-  box-shadow: 0 10px 24px -10px rgb(2 132 199 / 0.16);
-}
-
-html.dark .aegis-card-interactive:hover {
-  border-color: rgb(56 189 248 / 0.45);
-  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.5);
+  border-color: var(--aegis-primary);
+  box-shadow: var(--aegis-shadow-lift);
 }
 
 .aegis-panel-muted {
   background-color: var(--aegis-surface-muted);
   border: 1px solid var(--aegis-border);
-  border-radius: 0.875rem;
+  border-radius: var(--aegis-radius-lg);
+}
+
+.aegis-btn-primary {
+  background-color: var(--aegis-primary);
+  color: var(--aegis-on-primary);
+  border-radius: var(--aegis-radius-md);
+  box-shadow: var(--aegis-shadow-xs);
+  transition:
+    background-color var(--aegis-duration-fast) ease,
+    transform var(--aegis-duration-fast) var(--aegis-ease);
+}
+
+.aegis-btn-primary:hover:not(:disabled) {
+  background-color: var(--aegis-primary-hover);
+}
+
+.aegis-btn-accent {
+  background-color: var(--aegis-accent);
+  color: #ffffff;
+  border-radius: var(--aegis-radius-md);
+  box-shadow: var(--aegis-shadow-xs);
+  transition: background-color var(--aegis-duration-fast) ease;
+}
+
+.aegis-btn-accent:hover:not(:disabled) {
+  background-color: var(--aegis-accent-hover);
 }
 
 .aegis-input {
   min-height: 44px;
-  border-radius: 0.75rem;
+  border-radius: var(--aegis-radius-md);
   background-color: var(--aegis-surface-muted);
   border: 1px solid var(--aegis-border-strong);
   color: var(--aegis-text);
-  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
-}
-
-html.dark .aegis-input {
-  background-color: rgb(30 41 59 / 0.75);
+  transition:
+    border-color var(--aegis-duration-fast) ease,
+    box-shadow var(--aegis-duration-fast) ease,
+    background-color var(--aegis-duration-fast) ease;
 }
 
 .aegis-input:focus {
   outline: none;
-  border-color: var(--aegis-accent);
-  box-shadow: 0 0 0 3px rgb(2 132 199 / 0.18);
+  border-color: var(--aegis-primary);
+  box-shadow: 0 0 0 3px rgb(55 48 163 / 0.18);
+}
+
+html.dark .aegis-input:focus {
+  box-shadow: 0 0 0 3px rgb(99 102 241 / 0.26);
+}
+
+/* CSS/SVG Architectural Patterns (Zero External Image Assets) */
+.aegis-pattern-grid {
+  background-image:
+    linear-gradient(to right, rgb(55 48 163 / 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(55 48 163 / 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+html.dark .aegis-pattern-grid {
+  background-image:
+    linear-gradient(to right, rgb(129 140 248 / 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(129 140 248 / 0.08) 1px, transparent 1px);
+}
+
+.aegis-pattern-dots {
+  background-image: radial-gradient(rgb(13 148 136 / 0.14) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+html.dark .aegis-pattern-dots {
+  background-image: radial-gradient(rgb(45 212 191 / 0.14) 1px, transparent 1px);
 }
 
 /* ==========================================================================
-   Subtle Compositor-Only Motion Primitives
+   Compositor-Only Motion Primitives
    ========================================================================== */
 @keyframes aegis-fade-in {
   from {
@@ -158,30 +327,54 @@ html.dark .aegis-input {
   }
 }
 
+@keyframes aegis-shield-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes aegis-shield-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.04);
+  }
+}
+
 .aegis-fade-in {
-  animation: aegis-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: aegis-fade-in var(--aegis-duration-base) var(--aegis-ease) both;
 }
 
 .aegis-scale-in {
-  animation: aegis-scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: aegis-scale-in var(--aegis-duration-base) var(--aegis-ease) both;
 }
 
 .aegis-toast-in {
-  animation: aegis-toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: aegis-toast-in var(--aegis-duration-base) var(--aegis-ease) both;
 }
 
-/* Scrollbar utility for horizontal steppers/tabs */
+.aegis-shield-orbit {
+  animation: aegis-shield-orbit 18s linear infinite;
+  transform-origin: center;
+}
+
+.aegis-shield-glow {
+  animation: aegis-shield-glow 3.6s ease-in-out infinite;
+  transform-origin: center;
+}
+
 .aegis-scroll-x {
   scrollbar-width: thin;
 }
 
-/* ==========================================================================
-   Senior Citizen Accessibility Mode
-   ========================================================================== */
-html.senior-mode {
-  font-size: 18px;
-}
-
+/* Senior Touch Target Floor */
 html.senior-mode button,
 html.senior-mode input,
 html.senior-mode select,
@@ -189,9 +382,7 @@ html.senior-mode textarea {
   min-height: 48px;
 }
 
-/* ==========================================================================
-   Global Keyboard Focus-Visible Accessibility
-   ========================================================================== */
+/* Global Keyboard Focus-Visible Accessibility */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -218,9 +409,7 @@ html.high-contrast [role="menuitem"]:focus-visible {
   outline-offset: 2px;
 }
 
-/* ==========================================================================
-   Reduced Motion Compliance (OS + In-App Setting)
-   ========================================================================== */
+/* Reduced Motion Compliance (OS + In-App Setting) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -235,7 +424,9 @@ html.high-contrast [role="menuitem"]:focus-visible {
     transform: none !important;
   }
 
-  .animate-pulse {
+  .animate-pulse,
+  .aegis-shield-orbit,
+  .aegis-shield-glow {
     animation: none !important;
   }
 }
@@ -253,6 +444,8 @@ html.reduce-motion .aegis-card-interactive:hover {
   transform: none !important;
 }
 
-html.reduce-motion .animate-pulse {
+html.reduce-motion .animate-pulse,
+html.reduce-motion .aegis-shield-orbit,
+html.reduce-motion .aegis-shield-glow {
   animation: none !important;
 }

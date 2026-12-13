@@ -24,6 +24,7 @@ import {
   getTimeUntilMondayReset,
 } from '../../utils/week';
 import type { UserProfileData } from '../../types/user';
+import { PageHeader } from '../layout/PageHeader';
 import {
   ToastBanner,
   ErrorStateCard,
@@ -310,81 +311,59 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         />
       )}
 
-      {/* Header & Filter Controls */}
-      <div className="relative overflow-hidden aegis-card p-6 sm:p-8">
-        <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
-          <img
-            src="/images/leaderboard_banner.svg"
-            alt="Weekly leaderboard champions trophy banner illustration"
-            loading="lazy"
-            className="w-full h-full object-cover"
-          />
-        </div>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-              <span className="font-semibold text-sky-600 dark:text-sky-400">Week {currentWeekId}</span>
-              <span aria-hidden="true">·</span>
-              <span>{weekDateRange} (Mon–Sun)</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                Resets Monday in {resetCountdown}
-              </span>
+      <PageHeader
+        patterned
+        isSenior={isSenior}
+        icon={<Trophy className="w-5 h-5" />}
+        eyebrow={`Week ${currentWeekId} · ${weekDateRange} (Mon–Sun) · Resets Monday in ${resetCountdown}`}
+        title="Weekly Leaderboard"
+        description="Top 10 defenders ranked by weekly XP, average score, lessons completed, and active streak."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Filter leaderboard by track"
+              className="flex items-center gap-1 bg-[var(--aegis-surface-muted)] p-1 rounded-xl border border-[var(--aegis-border)]"
+            >
+              {FILTER_TABS.map((tab, idx) => {
+                const selected = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    ref={(el) => {
+                      tabRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setFilter(tab.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={`${touchTarget} px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      selected
+                        ? 'bg-[var(--aegis-surface)] text-indigo-700 dark:text-indigo-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-              Weekly Leaderboard
-            </h1>
-            <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
-              Top 10 defenders ranked by weekly XP, average score, lessons completed, and active streak.
-            </p>
-          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div
-            role="tablist"
-            aria-label="Filter leaderboard by track"
-            className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700"
-          >
-            {FILTER_TABS.map((tab, idx) => {
-              const selected = filter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    tabRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => setFilter(tab.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`${touchTarget} px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                    selected
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => loadLeaderboard(true)}
+              disabled={loading || refreshing}
+              className={`${touchTarget} px-3.5 py-2 rounded-xl bg-[var(--aegis-surface)] border border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0`}
+              aria-label="Refresh leaderboard"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing || loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{refreshing ? 'Updating...' : 'Refresh'}</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => loadLeaderboard(true)}
-            disabled={loading || refreshing}
-            className={`${touchTarget} px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0`}
-            aria-label="Refresh leaderboard"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing || loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{refreshing ? 'Updating...' : 'Refresh'}</span>
-          </button>
-        </div>
-      </div>
-      </div>
+        }
+      />
 
       {/* Error State Banner with Retry */}
       {error && (
@@ -421,11 +400,11 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
         ) : (
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-14 h-14 rounded-2xl bg-sky-600 text-white flex items-center justify-center font-extrabold text-xl tabular-nums shadow-sm shrink-0">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-700 text-white flex items-center justify-center font-extrabold text-xl tabular-nums shadow-sm shrink-0">
                 {myRank ? `#${myRank}` : '—'}
               </div>
 
-              {myAvatar ? (
+              {myAvatar && myAvatar.startsWith('data:image/') ? (
                 <img
                   src={myAvatar}
                   alt={displayName}

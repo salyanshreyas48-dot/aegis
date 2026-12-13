@@ -3,85 +3,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import React, { Component, type ReactNode } from 'react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
+
+interface ErrorBoundaryProps {
+  children: ReactNode;
+}
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  errorMessage: string;
+  error: Error | null;
 }
 
-export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  ErrorBoundaryState
-> {
-  constructor(props: { children: React.ReactNode }) {
+export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, errorMessage: '' };
+    this.state = { hasError: false, error: null };
   }
 
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
-    let message = 'An unexpected error occurred while rendering this view.';
-    if (error instanceof Error) {
-      try {
-        const parsed = JSON.parse(error.message);
-        if (parsed && typeof parsed.error === 'string') {
-          message = parsed.error.includes('permission')
-            ? 'Database permission check failed. Please sign in again or retry.'
-            : parsed.error;
-        } else {
-          message = error.message;
-        }
-      } catch {
-        message = error.message || message;
-      }
-    }
-    return { hasError: true, errorMessage: message };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
   }
 
-  componentDidCatch(error: unknown, info: React.ErrorInfo) {
-    console.error('Aegis ErrorBoundary caught an error:', error, info);
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    console.error('Aegis ErrorBoundary caught error:', error, errorInfo);
   }
 
-  handleReset = () => {
-    this.setState({ hasError: false, errorMessage: '' });
-  };
-
-  render() {
+  render(): ReactNode {
     if (this.state.hasError) {
+      const isChunkError =
+        this.state.error?.message?.includes('Loading chunk') ||
+        this.state.error?.message?.includes('dynamically imported module') ||
+        this.state.error?.message?.includes('Importing a module script failed');
+
       return (
-        <div
-          role="alert"
-          className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center p-4 sm:p-6"
-        >
-          <div className="aegis-scale-in max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl text-center space-y-5">
-            <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-6 h-6" />
+        <div className="min-h-screen bg-[var(--aegis-canvas)] text-[var(--aegis-text)] flex items-center justify-center p-6">
+          <div className="aegis-card max-w-md w-full p-8 text-center space-y-5 shadow-lg">
+            <div className="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-7 h-7" />
             </div>
+
             <div className="space-y-2">
-              <h1 className="text-xl font-extrabold tracking-tight">Something went wrong</h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {this.state.errorMessage}
+              <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100">
+                {isChunkError ? 'Application Update Available' : 'Unexpected Error'}
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                {isChunkError
+                  ? 'A new version of Aegis is ready or a network chunk failed to load. Please reload the app to continue.'
+                  : this.state.error?.message || 'Something went wrong while loading this view.'}
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+
+            <div className="pt-2">
               <button
                 type="button"
-                onClick={this.handleReset}
-                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                onClick={() => window.location.reload()}
+                className="min-h-[46px] w-full px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>Try Again</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.href = '/dashboard';
-                }}
-                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Home className="w-4 h-4" />
-                <span>Go to Dashboard</span>
+                <span>Reload Application</span>
               </button>
             </div>
           </div>

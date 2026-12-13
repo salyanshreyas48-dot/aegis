@@ -51,12 +51,12 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           isSenior ? 'border-slate-300 dark:border-slate-700' : ''
         } p-6 sm:p-10 text-center space-y-6`}
       >
-        <div className="w-14 h-14 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+        <div className="w-14 h-14 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center mx-auto">
           <ShieldAlert className="w-7 h-7" />
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
+          <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
             Error 404 · Page Not Found
           </p>
           <h1
@@ -78,7 +78,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           <button
             type="button"
             onClick={onGoDashboard}
-            className={`w-full sm:w-auto ${touchTarget} px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer`}
+            className={`w-full sm:w-auto ${touchTarget} px-6 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer`}
           >
             <Home className="w-4 h-4" />
             <span>Go to Dashboard</span>
@@ -87,14 +87,14 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
           <button
             type="button"
             onClick={onGoBack}
-            className={`w-full sm:w-auto ${touchTarget} px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer`}
+            className={`w-full sm:w-auto ${touchTarget} px-5 py-2.5 rounded-xl border border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer`}
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Go Back</span>
           </button>
         </div>
 
-        <div className="pt-6 border-t border-slate-100 dark:border-slate-800">
+        <div className="pt-6 border-t border-[var(--aegis-border)]">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-3">
             Or jump straight to a section
           </p>
@@ -106,9 +106,9 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`${touchTarget} px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`}
+                  className={`${touchTarget} px-3.5 py-2 rounded-xl bg-[var(--aegis-surface-muted)] hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-[var(--aegis-border)] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`}
                 >
-                  <Icon className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                  <Icon className="w-3.5 h-3.5 text-indigo-700 dark:text-indigo-300" />
                   <span>{item.label}</span>
                 </button>
               );

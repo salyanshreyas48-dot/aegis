@@ -25,6 +25,12 @@ import { collection, query, where, limit, getDocs, getDoc, setDoc, doc } from 'f
 import { getWeekId } from '../../utils/week';
 import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../../utils/demoStore';
 import {
+  fetchProgressInsightsApi,
+  formatAiBusyMessage,
+  getFriendlyErrorMessage,
+} from '../../services/apiClient';
+import { PageHeader } from '../layout/PageHeader';
+import {
   ToastBanner,
   ErrorStateCard,
   EmptyStateCard,
@@ -59,6 +65,9 @@ interface CachedInsights {
   focusSummary: string;
   recommendedModule: string;
   recommendedModules: RecommendedModule[];
+  isFallback?: boolean;
+  feedbackMode?: string;
+  retryAfterSec?: number | null;
 }
 
 interface ProgressViewProps {
@@ -110,6 +119,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [cachedInsights, setCachedInsights] = useState<CachedInsights | null>(null);
+  const [fallbackInsights, setFallbackInsights] = useState<CachedInsights | null>(null);
   const [loadingLogs, setLoadingLogs] = useState(true);
   const [logsError, setLogsError] = useState<string | null>(null);
 
@@ -191,6 +201,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           // ignore local cache parse errors
         }
       }
+      if (foundCache && (foundCache.isFallback || foundCache.feedbackMode === 'basic')) {
+        foundCache = null;
+      }
       setCachedInsights(foundCache);
     } catch (err: any) {
       console.error(
@@ -202,7 +215,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           userId: user?.uid || null,
         })
       );
-      setLogsError('Could not load your activity log from Firestore. Check your connection and retry.');
+      setLogsError('Could not load your activity log right now. Check your connection and retry.');
     } finally {
       setLoadingLogs(false);
     }
@@ -435,11 +448,16 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const hasNewActivity =
     !cachedInsights || cachedInsights.signature !== analytics.activitySignature;
 
-  // Fetch & Cache AI Insights ONLY when new activity exists
+  const displayedInsights = fallbackInsights || cachedInsights;
+  const isShowingFallbackInsights = Boolean(
+    fallbackInsights?.isFallback || fallbackInsights?.feedbackMode === 'basic'
+  );
+
+  // Fetch & Cache AI Insights ONLY when new activity exists (never cache fallback responses)
   const refreshAiInsights = useCallback(
     async (isManualTrigger = false) => {
-      if (!user?.uid) return;
-      if (isManualTrigger && !hasNewActivity && !insightsError) {
+      if (!user?.uid || insightsLoading) return;
+      if (isManualTrigger && !hasNewActivity && !insightsError && !isShowingFallbackInsights) {
         showToast(
           'info',
           'Insights are already up to date — complete a new lesson or challenge to refresh.'
@@ -452,10 +470,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       setUsingCache(false);
 
       try {
-        const res = await authorizedFetch('/api/ai/insights', user, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        const data = await fetchProgressInsightsApi(
+          user,
+          {
             userStats,
             userCategory,
             analyticsSummary: {
@@ -467,15 +484,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               recentTitles: activities.slice(-5).map((a) => a.title),
             },
             candidateModules: analytics.candidateModules,
-          }),
-        });
+          },
+          authorizedFetch
+        );
 
-        if (!res.ok) {
-          throw new Error(`Unable to generate insights (${res.status}).`);
-        }
-
-        const data = await res.json();
-        const nextCache: CachedInsights = {
+        const nextInsights: CachedInsights = {
           signature: analytics.activitySignature,
           generatedAt: new Date().toISOString(),
           insights: Array.isArray(data.insights) ? data.insights : [],
@@ -483,18 +496,33 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           focusSummary: data.focusSummary || '',
           recommendedModule: data.recommendedModule || analytics.candidateModules[0]?.title || '',
           recommendedModules: Array.isArray(data.recommendedModules) ? data.recommendedModules : [],
+          isFallback: Boolean(data?.isFallback),
+          feedbackMode: typeof data?.feedbackMode === 'string' ? data.feedbackMode : undefined,
+          retryAfterSec: typeof data?.retryAfterSec === 'number' ? data.retryAfterSec : null,
         };
 
-        setCachedInsights(nextCache);
         fetchedSignatureRef.current = analytics.activitySignature;
 
-        // Persist cache to Firestore (real users) or local Demo Sandbox
+        if (nextInsights.isFallback || nextInsights.feedbackMode === 'basic') {
+          // NEVER cache fallback insights to localStorage or Firestore
+          setFallbackInsights(nextInsights);
+          setUsingCache(false);
+          if (isManualTrigger) {
+            showToast('info', formatAiBusyMessage('insights', nextInsights.retryAfterSec));
+          }
+          return;
+        }
+
+        setFallbackInsights(null);
+        setCachedInsights(nextInsights);
+
+        // Persist genuine AI cache to Firestore (real users) or local Demo Sandbox
         try {
-          localStorage.setItem(`aegis_insights_cache_${user.uid}`, JSON.stringify(nextCache));
+          localStorage.setItem(`aegis_insights_cache_${user.uid}`, JSON.stringify(nextInsights));
           if (isRealFirebaseUser(user.uid)) {
-            await setDoc(doc(db, 'users', user.uid), { aiInsightsCache: nextCache }, { merge: true });
+            await setDoc(doc(db, 'users', user.uid), { aiInsightsCache: nextInsights }, { merge: true });
           } else {
-            updateDemoProfile({ aiInsightsCache: nextCache });
+            updateDemoProfile({ aiInsightsCache: nextInsights });
           }
         } catch (cacheErr) {
           console.warn('Could not persist AI insights cache:', cacheErr);
@@ -505,9 +533,13 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         }
       } catch (err: any) {
         console.error('AI Insights fetch error:', err);
-        setInsightsError(err?.message || 'Unable to generate AI insights right now.');
+        const friendlyMsg = getFriendlyErrorMessage(
+          err,
+          'The AI coach is busy right now. Please try again in 30s.'
+        );
+        setInsightsError(friendlyMsg);
         if (isManualTrigger) {
-          showToast('error', 'Could not refresh insights. Please retry.');
+          showToast('error', friendlyMsg);
         }
       } finally {
         setInsightsLoading(false);
@@ -515,8 +547,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
     },
     [
       user,
+      insightsLoading,
       hasNewActivity,
       insightsError,
+      isShowingFallbackInsights,
       authorizedFetch,
       userStats,
       userCategory,
@@ -530,6 +564,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   useEffect(() => {
     if (loadingLogs || !user?.uid) return;
     if (cachedInsights && cachedInsights.signature === analytics.activitySignature) {
+      setFallbackInsights(null);
       setUsingCache(true);
       fetchedSignatureRef.current = analytics.activitySignature;
       return;
@@ -598,34 +633,25 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
         />
       )}
 
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-            <span>{isSenior ? 'Senior Citizen Track' : 'Student Track'}</span>
-            <span aria-hidden="true">·</span>
-            <span>{activities.length} logged activities</span>
-            <span aria-hidden="true">·</span>
-            <span>{analytics.completedModCount} of {modules.length || 15} modules complete</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-            Progress Intelligence
-          </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
-            Real-time analytics, topic accuracy, study time, and cached AI recommendations from your activity history.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadAnalyticsData}
-          disabled={loadingLogs}
-          className={`${touchTarget} px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto disabled:opacity-50 transition-colors`}
-        >
-          <RefreshCw className={`w-4 h-4 ${loadingLogs ? 'animate-spin' : ''}`} />
-          <span>Sync Activity Log</span>
-        </button>
-      </div>
+      <PageHeader
+        patterned
+        isSenior={isSenior}
+        icon={<Activity className="w-5 h-5" />}
+        eyebrow={`${isSenior ? 'Senior Citizen Track' : 'Student Track'} · ${activities.length} logged activities · ${analytics.completedModCount} of ${modules.length || 15} modules complete`}
+        title="Progress Intelligence"
+        description="Real-time analytics, topic accuracy, study time, and cached AI recommendations from your activity history."
+        actions={
+          <button
+            type="button"
+            onClick={loadAnalyticsData}
+            disabled={loadingLogs}
+            className={`${touchTarget} px-4 py-2 rounded-xl bg-[var(--aegis-surface)] border border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-colors`}
+          >
+            <RefreshCw className={`w-4 h-4 ${loadingLogs ? 'animate-spin' : ''}`} />
+            <span>Sync Activity Log</span>
+          </button>
+        }
+      />
 
       {/* Firestore Error State */}
       {logsError && (
@@ -655,17 +681,19 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <span>
                   {insightsLoading
                     ? 'Analyzing latest activity...'
+                    : isShowingFallbackInsights
+                    ? 'Rule-based summary'
                     : usingCache && !hasNewActivity
                     ? 'Cached · Up to date'
                     : hasNewActivity
                     ? 'New activity detected'
                     : 'Synced'}
                 </span>
-                {cachedInsights?.generatedAt && !insightsLoading && (
+                {displayedInsights?.generatedAt && !insightsLoading && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
-                      Updated {new Date(cachedInsights.generatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      Updated {new Date(displayedInsights.generatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     </span>
                   </>
                 )}
@@ -678,17 +706,19 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
           <button
             type="button"
-            disabled={insightsLoading || (!hasNewActivity && !insightsError)}
+            disabled={insightsLoading || (!hasNewActivity && !insightsError && !isShowingFallbackInsights)}
             onClick={() => refreshAiInsights(true)}
             className={`${touchTarget} px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 shrink-0 self-start sm:self-center transition-colors ${
               insightsLoading
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-wait'
-                : hasNewActivity || insightsError
+                : hasNewActivity || insightsError || isShowingFallbackInsights
                 ? 'bg-sky-600 hover:bg-sky-700 text-white cursor-pointer shadow-sm'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-default'
             }`}
             title={
-              hasNewActivity
+              isShowingFallbackInsights
+                ? 'Retry fetching personalized AI insights'
+                : hasNewActivity
                 ? 'Generate fresh AI insights from new activity'
                 : 'Insights stay cached until you complete a new lesson, scenario, or challenge'
             }
@@ -697,7 +727,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <span>
               {insightsLoading
                 ? 'Updating...'
-                : hasNewActivity || insightsError
+                : isShowingFallbackInsights || insightsError
+                ? 'Retry AI Insights'
+                : hasNewActivity
                 ? 'Refresh Insights'
                 : 'Up to Date'}
             </span>
@@ -706,7 +738,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
         {loadingLogs || insightsLoading ? (
           <LoadingListSkeleton rows={3} label="Loading AI progress insights" />
-        ) : insightsError && !cachedInsights ? (
+        ) : insightsError && !displayedInsights ? (
           <ErrorStateCard
             compact
             message={insightsError}
@@ -714,10 +746,38 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             retrying={insightsLoading}
             isSenior={isSenior}
           />
-        ) : cachedInsights ? (
+        ) : displayedInsights ? (
           <div className="space-y-5">
+            {isShowingFallbackInsights && (
+              <div
+                role="status"
+                className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="inline-block text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                      Basic summary
+                    </span>
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
+                      {formatAiBusyMessage('insights', displayedInsights.retryAfterSec)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={insightsLoading}
+                  onClick={() => refreshAiInsights(true)}
+                  className={`${touchTarget} px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${insightsLoading ? 'animate-spin' : ''}`} />
+                  <span>Retry</span>
+                </button>
+              </div>
+            )}
+
             <ul className="space-y-2.5">
-              {cachedInsights.insights.map((item, idx) => (
+              {displayedInsights.insights.map((item, idx) => (
                 <li
                   key={idx}
                   className={`flex items-start gap-2.5 ${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-200 leading-relaxed`}
@@ -728,30 +788,30 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               ))}
             </ul>
 
-            {(cachedInsights.strengthsSummary || cachedInsights.focusSummary) && (
+            {(displayedInsights.strengthsSummary || displayedInsights.focusSummary) && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 space-y-1">
                   <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">Strengths</p>
                   <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300`}>
-                    {cachedInsights.strengthsSummary}
+                    {displayedInsights.strengthsSummary}
                   </p>
                 </div>
                 <div className="p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 space-y-1">
                   <p className="text-xs font-bold text-amber-700 dark:text-amber-400">Focus Next</p>
                   <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300`}>
-                    {cachedInsights.focusSummary}
+                    {displayedInsights.focusSummary}
                   </p>
                 </div>
               </div>
             )}
 
-            {cachedInsights.recommendedModules && cachedInsights.recommendedModules.length > 0 && (
+            {displayedInsights.recommendedModules && displayedInsights.recommendedModules.length > 0 && (
               <div className="space-y-2.5 pt-2">
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                   Recommended Next Modules
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {cachedInsights.recommendedModules.map((rec) => {
+                  {displayedInsights.recommendedModules.map((rec) => {
                     const matchedMod = modules.find(
                       (m) => m.id === rec.moduleId || m.title === rec.title
                     );

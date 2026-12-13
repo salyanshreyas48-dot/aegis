@@ -176,7 +176,8 @@ export async function fetchPublicProfile(targetUid: string): Promise<{
     const reports: any[] = [];
     reportsSnap.forEach((d) => {
       const rData = d.data();
-      if ((rData.flagCount || 0) < 5) {
+      if (rData.moderationStatus === 'removed') return;
+      if (rData.moderationStatus === 'approved' || (rData.flagCount || 0) < 5) {
         reports.push({ id: d.id, ...rData });
       }
     });

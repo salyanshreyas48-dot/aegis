@@ -12,29 +12,43 @@ import {
   browserSessionPersistence,
 } from 'firebase/auth';
 import {
-  getFirestore,
   initializeFirestore,
+  setLogLevel,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-function createFirestoreDb() {
-  try {
-    return initializeFirestore(
-      app,
-      { experimentalForceLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
-    );
-  } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
-}
+// Silence internal SDK connectivity probe warnings
+setLogLevel('silent');
 
-export const db = createFirestoreDb();
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalForceLongPolling: true,
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function isFirestoreOfflineError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const anyErr = error as { code?: unknown; message?: unknown };
+  const code = typeof anyErr.code === 'string' ? anyErr.code.toLowerCase() : '';
+  const msg = typeof anyErr.message === 'string' ? anyErr.message.toLowerCase() : '';
+  return (
+    code === 'unavailable' ||
+    code.endsWith('/unavailable') ||
+    msg.includes('the client is offline') ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes("backend didn't respond within 10 seconds") ||
+    msg.includes('offline mode') ||
+    msg.includes('code=unavailable')
+  );
+}
 
 // Ensure Firebase Auth persists across browser refreshes, with iframe-safe fallback
 export const authPersistenceReady = setPersistence(auth, browserLocalPersistence).catch(() =>

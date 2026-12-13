@@ -18,11 +18,19 @@ import {
   Unlock,
   Trophy,
   Loader2,
+  RefreshCw,
   X,
+  XCircle,
+  MessageSquareQuote,
+  Award,
 } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { collection, query, where, getDocs, limit } from 'firebase/firestore';
-import { getModuleImage } from '../../utils/moduleImages';
+import { getModuleVisual } from '../../utils/moduleVisuals';
+import { PageHeader } from '../layout/PageHeader';
+import { formatAiBusyMessage, getFriendlyErrorMessage } from '../../services/apiClient';
+import { ScoreRing } from '../common/ScoreRing';
+import { ScenarioMessageMockup } from '../common/ScenarioMessageMockup';
 import {
   ToastBanner,
   ErrorStateCard,
@@ -85,6 +93,126 @@ const SCENARIO_PROMPTS: Record<string, string> = {
     'An SMS sends a direct ".apk" download link claiming it is a mandatory banking security update not yet on the official app store. How do you respond?',
 };
 
+const SCENARIO_MOCKUP_META: Record<
+  string,
+  { channel: string; senderLabel: string; title: string; messageContent: string }
+> = {
+  phishing: {
+    channel: 'Email',
+    senderLabel: 'support@bank-security-verify.com',
+    title: 'Urgent: Online Banking Access Suspended',
+    messageContent:
+      'Dear Customer,\n\nYour online banking access has been temporarily suspended due to unusual login activity. Please click "Verify Account Now" within 2 hours to restore access and avoid permanent account lock.',
+  },
+  upi_fraud: {
+    channel: 'UPI App',
+    senderLabel: 'Buyer · Incoming Collect Request',
+    title: 'QR / Collect Request for ₹8,500',
+    messageContent:
+      'I have sent ₹8,500 for your bicycle! Scan this QR code and enter your UPI PIN right now to accept the incoming payment into your bank account.',
+  },
+  fake_job: {
+    channel: 'WhatsApp',
+    senderLabel: 'Global Task Recruiter (+44-7400-112980)',
+    title: 'Remote Part-Time Product Rater — $180/day',
+    messageContent:
+      'Hi! You are shortlisted for our remote part-time role paying $180/day to rate products from home. Deposit $60 in crypto today to unlock your VIP task payouts immediately.',
+  },
+  lottery_scam: {
+    channel: 'SMS',
+    senderLabel: '+44-7700-900412',
+    title: 'International Lucky Draw Winner',
+    messageContent:
+      'CONGRATULATIONS! Attached is your official award PDF. Your mobile number won $500,000 in the International Lucky Draw. Reply with $120 in gift cards to clear customs fees.',
+  },
+  otp_fraud: {
+    channel: 'Phone Call',
+    senderLabel: 'Claimed Senior Bank Manager',
+    title: 'Incoming Call — Card Deactivation Warning',
+    messageContent:
+      'Hello, this is the bank fraud desk. Your debit card will be deactivated in 10 minutes due to a pending update. Please read aloud the 6-digit OTP that just arrived on your phone so I can verify it.',
+  },
+  romance_scam: {
+    channel: 'Social DM',
+    senderLabel: 'Alex (@alex.traveler)',
+    title: 'Urgent Customs Clearance Request',
+    messageContent:
+      'I know we met online 3 weeks ago, and I still cannot get my camera working for a video call—but my medical shipment is stuck at overseas customs. Can you wire $950 urgently via gift cards?',
+  },
+  fake_kyc: {
+    channel: 'SMS',
+    senderLabel: 'ELEC-KYC-ALERT',
+    title: 'Electricity Disconnection Notice — 9:30 PM',
+    messageContent:
+      'URGENT: Your electricity supply will be disconnected tonight at 9:30 PM because KYC is pending. Call 98XX-XXX-412 immediately and install AnyDesk to update your meter record.',
+  },
+  tech_support: {
+    channel: 'Browser Alert',
+    senderLabel: 'Windows Defender Critical Pop-up',
+    title: 'Trojan Virus Detected — Do Not Close',
+    messageContent:
+      'CRITICAL WARNING: Trojan Virus Detected! Your banking passwords and personal photos are at risk. Call Toll-Free Support 1-800-XXX-0199 immediately or lose all files.',
+  },
+  crypto_scam: {
+    channel: 'Telegram',
+    senderLabel: 'AI Arbitrage VIP Signals',
+    title: 'Guaranteed 4% Daily Returns Bot',
+    messageContent:
+      'Join our AI Arbitrage Bot! Guaranteed 4% daily profit with zero risk. Deposit $500 USDT today and invite 3 friends to unlock VIP bonus payout tiers.',
+  },
+  social_impersonation: {
+    channel: 'Social DM',
+    senderLabel: 'Jordan (New Backup Profile)',
+    title: 'Message Request from "Friend"',
+    messageContent:
+      'Hey! My old account was hacked and I lost my wallet while traveling abroad. Can you please send $200 urgently to this transfer handle? I will pay you back on Monday.',
+  },
+  fake_shopping: {
+    channel: 'Social Ad',
+    senderLabel: 'FlashConsoleOutlet.shop',
+    title: '85% Off Flagship Gaming Console ($59)',
+    messageContent:
+      'LIMITED FLASH SALE: Brand-new flagship gaming console for $59 (85% off)! Prepaid card entry only at checkout. Hurry, only 2 left in stock!',
+  },
+  loan_app_fraud: {
+    channel: 'Loan App Prompt',
+    senderLabel: 'QuickCash Instant Credit',
+    title: 'Zero-Paperwork Cash in 5 Minutes',
+    messageContent:
+      'Approved for instant cash in 5 minutes with zero paperwork! Tap "Allow All" to grant full access to your phone Contacts, SMS messages, and Photo Gallery to receive funds.',
+  },
+  sextortion: {
+    channel: 'Social DM',
+    senderLabel: 'Unknown Sender (@anon_alert_99)',
+    title: '24-Hour Blackmail Demand',
+    messageContent:
+      'I recorded a private video of you on your webcam. Transfer $800 in Bitcoin within 24 hours to the wallet below or I will send this to every person in your contact list.',
+  },
+  deepfake_scam: {
+    channel: 'Phone Call',
+    senderLabel: 'Unknown Number · Familiar Family Voice',
+    title: 'Emergency Call Transcript',
+    messageContent:
+      'Please help me—I just had a bad car accident and I need bail money wired right now! Please do not tell anyone else in the family, keep this completely secret and send the transfer immediately.',
+  },
+  malware_apps: {
+    channel: 'SMS',
+    senderLabel: 'BANK-SEC-APP',
+    title: 'Mandatory Banking Security Update',
+    messageContent:
+      'Notice: A mandatory banking security update is required today. It is not yet on the official app store—tap this direct link to install BankGuard_v4.apk now.',
+  },
+};
+
+function getModuleDifficulty(mod: any, idx: number): 'Foundational' | 'Intermediate' | 'Advanced' {
+  if (mod?.difficulty === 'Foundational' || mod?.difficulty === 'Intermediate' || mod?.difficulty === 'Advanced') {
+    return mod.difficulty;
+  }
+  if (idx < 5) return 'Foundational';
+  if (idx < 10) return 'Intermediate';
+  return 'Advanced';
+}
+
 function getLessonOrderValue(lesson: any, fallbackIdx: number): number {
   if (typeof lesson?.order === 'number') return lesson.order;
   const idMatch = String(lesson?.id || '').match(/-(\d+)$/);
@@ -107,6 +235,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ModuleFilter>('all');
+  const [scamTypeFilter, setScamTypeFilter] = useState<string>('all');
 
   const [lessons, setLessons] = useState<any[]>([]);
   const [loadingLessons, setLoadingLessons] = useState(false);
@@ -116,8 +245,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   // activeLessonIndex: 0..lessons.length-1 = lesson, lessons.length = module-end scenario
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [completingLesson, setCompletingLesson] = useState(false);
+  const [justCompletedLessonId, setJustCompletedLessonId] = useState<string | null>(null);
 
   const [scenarioAnswer, setScenarioAnswer] = useState('');
+  const [lastSubmittedAnswer, setLastSubmittedAnswer] = useState('');
   const [scenarioValidationError, setScenarioValidationError] = useState('');
   const [scenarioError, setScenarioError] = useState('');
   const [evaluating, setEvaluating] = useState(false);
@@ -227,7 +358,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       } catch (err: any) {
         if (cancelled) return;
         console.error('Error querying lessons from Firestore:', err);
-        setLessonError(err?.message || 'Failed to load lessons from Firestore. Please check your connection and retry.');
+        setLessonError('Failed to load lessons right now. Please check your connection and retry.');
       } finally {
         if (!cancelled) setLoadingLessons(false);
       }
@@ -241,23 +372,49 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedModule?.id, reloadNonce]);
 
+  // Reset celebration state whenever the selected module changes
+  useEffect(() => {
+    setJustCompletedLessonId(null);
+  }, [selectedModule?.id]);
+
+  // Unique scam-type filter chips derived from module visual themes
+  const scamTypeChips = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const mod of modules) {
+      const key = String(mod.scamType || mod.id || '');
+      const theme = getModuleVisual(key).categoryTheme;
+      if (key && !seen.has(key)) {
+        seen.set(key, theme);
+      }
+    }
+    return Array.from(seen.entries()).map(([scamType, label]) => ({
+      scamType,
+      label,
+    }));
+  }, [modules]);
+
   const filteredModuleStates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return moduleStates.filter((st) => {
+      const visualTheme = getModuleVisual(st.mod.scamType || st.mod.id).categoryTheme.toLowerCase();
       const matchesSearch =
         !q ||
         st.mod.title.toLowerCase().includes(q) ||
         st.mod.description.toLowerCase().includes(q) ||
-        String(st.mod.scamType || '').toLowerCase().includes(q);
+        String(st.mod.scamType || '').toLowerCase().includes(q) ||
+        visualTheme.includes(q);
 
       if (!matchesSearch) return false;
+      if (scamTypeFilter !== 'all' && String(st.mod.scamType || st.mod.id) !== scamTypeFilter) {
+        return false;
+      }
       if (statusFilter === 'completed') return st.isCompleted;
       if (statusFilter === 'in_progress') return !st.isCompleted && st.completedLessons.length > 0;
       if (statusFilter === 'unlocked') return st.isUnlocked;
       if (statusFilter === 'locked') return !st.isUnlocked;
       return true;
     });
-  }, [moduleStates, searchQuery, statusFilter]);
+  }, [moduleStates, searchQuery, statusFilter, scamTypeFilter]);
 
   const handleMarkComplete = async () => {
     if (!selectedModule || !lessons[activeLessonIndex] || completingLesson) return;
@@ -265,6 +422,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
     setCompletingLesson(true);
     try {
       const result = await onCompleteLesson(selectedModule.id, currentLesson.id);
+      setJustCompletedLessonId(currentLesson.id);
       if (result && result.isNewLesson) {
         showToast('success', `Lesson completed! +${result.xpEarned} XP earned.`);
       } else {
@@ -272,14 +430,58 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       }
     } catch (err: any) {
       console.error('Failed to mark lesson complete:', err);
-      showToast('error', err?.message || 'Failed to save lesson progress. Please retry.');
+      showToast('error', getFriendlyErrorMessage(err, 'Failed to save lesson progress. Please retry.'));
     } finally {
       setCompletingLesson(false);
     }
   };
 
+  const runScenarioEvaluation = async (answerToEvaluate: string) => {
+    if (!selectedModule || evaluating) return;
+    setScenarioError('');
+    setEvaluating(true);
+
+    const scenarioPrompt =
+      SCENARIO_PROMPTS[selectedModule.scamType] ||
+      `You encounter a suspicious situation involving ${selectedModule.title}. Explain step-by-step how you verify and protect yourself.`;
+
+    try {
+      const res = await onSubmitScenario(
+        selectedModule.scamType,
+        scenarioPrompt,
+        answerToEvaluate,
+        selectedModule.id
+      );
+      setLastSubmittedAnswer(answerToEvaluate);
+      setEvaluationResult((prev: any) => {
+        if (res?.alreadyRewarded && prev && typeof prev.xpAwarded === 'number' && prev.xpAwarded > 0 && res.xpAwarded === 0) {
+          return { ...res, displayXpPreserved: prev.xpAwarded };
+        }
+        return res;
+      });
+      if (res?.isFallback) {
+        showToast('info', formatAiBusyMessage('evaluation', res.retryAfterSec));
+      } else if (res?.alreadyRewarded) {
+        showToast('success', `AI feedback updated! Score ${res.score}/100 (module reward already claimed).`);
+      } else {
+        showToast('success', `Module completed! Score ${res.score}/100 (+${res.xpAwarded} XP).`);
+      }
+    } catch (err: any) {
+      console.error('Scenario evaluation error:', err);
+      const friendlyMsg = getFriendlyErrorMessage(
+        err,
+        'The AI coach is busy right now. Please try again in 30s.'
+      );
+      setScenarioError(friendlyMsg);
+      showToast('error', friendlyMsg);
+    } finally {
+      setEvaluating(false);
+    }
+  };
+
   const handleEvaluateScenario = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (evaluating) return;
     setScenarioValidationError('');
     setScenarioError('');
 
@@ -293,22 +495,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       return;
     }
 
-    setEvaluating(true);
-    const scenarioPrompt =
-      SCENARIO_PROMPTS[selectedModule.scamType] ||
-      `You encounter a suspicious situation involving ${selectedModule.title}. Explain step-by-step how you verify and protect yourself.`;
-
-    try {
-      const res = await onSubmitScenario(selectedModule.scamType, scenarioPrompt, trimmed, selectedModule.id);
-      setEvaluationResult(res);
-      showToast('success', `Module completed! Score ${res.score}/100 (+${res.xpAwarded} XP).`);
-    } catch (err: any) {
-      console.error('Scenario evaluation error:', err);
-      setScenarioError(err?.message || 'Unable to evaluate your scenario response. Please try again.');
-      showToast('error', 'Evaluation failed. Please retry.');
-    } finally {
-      setEvaluating(false);
-    }
+    await runScenarioEvaluation(trimmed);
   };
 
   // RENDER TOAST HELPER
@@ -361,6 +548,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
       `You encounter a suspicious message related to ${selectedModule.title}. Explain what red flags you spot and how you protect yourself.`;
 
     const isSenior = userCategory === 'senior';
+    const buttonHeightClass = isSenior ? 'min-h-[48px]' : 'min-h-[44px]';
+    const moduleDifficulty = getModuleDifficulty(selectedModule, Math.max(0, modIndex));
+    const scenarioMockup = SCENARIO_MOCKUP_META[selectedModule.scamType] || {
+      channel: 'Message',
+      senderLabel: 'Unverified Contact',
+      title: selectedModule.title,
+      messageContent: scenarioPromptText,
+    };
 
     return (
       <div className="aegis-fade-in max-w-4xl mx-auto space-y-6 pb-16">
@@ -370,7 +565,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           <button
             type="button"
             onClick={onBackToModules}
-            className="min-h-[44px] px-3 -ml-3 rounded-xl inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className={`${buttonHeightClass} px-3.5 -ml-2 rounded-xl inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer`}
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Modules</span>
@@ -381,21 +576,36 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           </span>
         </div>
 
-        {/* Module Header + Progress Bar */}
+        {/* Module Header + Top Progress Bar + Stepper */}
         <section className="aegis-card p-6 sm:p-8 space-y-5">
-          {/* Module Cover Image Banner */}
+          {/* Pure CSS/SVG Pattern Cover Banner */}
           {(() => {
-            const modImg = getModuleImage(selectedModule.scamType || selectedModule.id);
+            const modVisual = getModuleVisual(selectedModule.scamType || selectedModule.id);
+            const ModIcon = modVisual.icon;
             return (
-              <div className="relative w-full h-40 sm:h-48 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xs mb-4">
-                <img
-                  src={modImg.src}
-                  alt={modImg.alt}
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent flex items-end p-4">
-                  <span className="text-xs font-bold text-sky-200 uppercase tracking-widest">{modImg.categoryTheme}</span>
+              <div
+                className={`relative w-full h-32 sm:h-40 rounded-xl overflow-hidden bg-gradient-to-br ${modVisual.gradientClass} p-5 flex flex-col justify-between text-white`}
+              >
+                <div className="aegis-pattern-dots absolute inset-0 opacity-35 pointer-events-none" aria-hidden="true" />
+                <svg
+                  viewBox="0 0 400 160"
+                  className="absolute right-0 top-0 h-full w-64 opacity-20 pointer-events-none"
+                  aria-hidden="true"
+                >
+                  <circle cx="320" cy="40" r="76" stroke="white" strokeWidth="1.5" fill="none" />
+                  <circle cx="320" cy="40" r="46" stroke="white" strokeWidth="1.5" strokeDasharray="5 5" fill="none" />
+                  <path d="M120 150 Q 220 90 380 120" stroke="white" strokeWidth="1.5" fill="none" />
+                </svg>
+                <div className="relative z-10 w-11 h-11 rounded-xl bg-white/15 backdrop-blur-xs flex items-center justify-center">
+                  <ModIcon className="w-6 h-6 text-white" />
+                </div>
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <span className={`text-xs font-bold uppercase tracking-widest ${modVisual.accentColor}`}>
+                    {modVisual.categoryTheme}
+                  </span>
+                  <span className="text-xs font-semibold text-white/90 tabular-nums">
+                    {moduleDifficulty} · {totalLessons} lessons
+                  </span>
                 </div>
               </div>
             );
@@ -403,16 +613,18 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-sky-600 dark:text-sky-400">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300">
                   Module {selectedModule.id.replace('mod-', '')}
                 </span>
+                <span aria-hidden="true">·</span>
+                <span>{moduleDifficulty}</span>
                 <span aria-hidden="true">·</span>
                 <span>{lessons.length || selectedModule.lessonsCount} lessons + AI scenario</span>
                 {isModuleCompleted && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Completed
                       {typeof modState?.progressRecord?.scenarioScore === 'number'
@@ -422,23 +634,23 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   </>
                 )}
               </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className={`${isSenior ? 'text-2xl sm:text-3xl' : 'text-2xl sm:text-3xl'} font-extrabold tracking-tight text-slate-900 dark:text-slate-100`}>
                 {selectedModule.title}
               </h1>
-              <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-300 leading-relaxed`}>
+              <p className={`${isSenior ? 'text-lg leading-relaxed' : 'text-sm sm:text-base leading-relaxed'} text-slate-600 dark:text-slate-300`}>
                 {selectedModule.description}
               </p>
             </div>
           </div>
 
-          {/* Module Progress Bar */}
-          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* Top Progress Bar */}
+          <div className="space-y-2 pt-3 border-t border-[var(--aegis-border)]">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+              <span className="text-slate-700 dark:text-slate-300 tabular-nums">
                 {completedLessonsCount} of {totalLessons} lessons complete
                 {isModuleCompleted ? ' · Scenario passed' : allLessonsDone ? ' · Scenario unlocked' : ''}
               </span>
-              <span className="text-sky-600 dark:text-sky-400 tabular-nums">{detailProgressPercent}%</span>
+              <span className="text-indigo-700 dark:text-indigo-300 tabular-nums">{detailProgressPercent}%</span>
             </div>
             <div
               role="progressbar"
@@ -446,11 +658,11 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               aria-valuenow={detailProgressPercent}
               aria-valuemin={0}
               aria-valuemax={100}
-              className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"
+              className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden"
             >
               <div
                 className={`h-full transition-all duration-300 ${
-                  isModuleCompleted ? 'bg-emerald-500' : 'bg-sky-600'
+                  isModuleCompleted ? 'bg-emerald-600' : 'bg-indigo-700 dark:bg-indigo-400'
                 }`}
                 style={{ width: `${detailProgressPercent}%` }}
               />
@@ -459,7 +671,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
           {/* Lesson & Scenario Stepper Rail */}
           {!loadingLessons && !lessonError && lessons.length > 0 && (
-            <nav aria-label="Module steps" className="aegis-scroll-x flex items-center gap-2 overflow-x-auto pt-2 pb-1">
+            <nav aria-label="Module steps" className="aegis-scroll-x flex items-center gap-2 overflow-x-auto pt-1 pb-1">
               {lessons.map((les, idx) => {
                 const done = completedLessons.includes(les.id);
                 const unlocked = isLessonUnlocked(idx);
@@ -475,16 +687,17 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         showToast('info', `Complete Lesson ${idx} first to unlock Lesson ${idx + 1}.`);
                         return;
                       }
+                      setJustCompletedLessonId(null);
                       setActiveLessonIndex(idx);
                     }}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                    className={`${buttonHeightClass} px-4 py-2 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-sky-600 border-sky-600 text-white shadow-sm cursor-pointer'
+                        ? 'bg-indigo-700 border-indigo-700 text-white shadow-xs cursor-pointer'
                         : done
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 cursor-pointer'
                         : unlocked
-                        ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer'
-                        : 'bg-slate-100/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                        ? 'bg-[var(--aegis-surface-subtle)] border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                        : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                     }`}
                   >
                     {done ? (
@@ -508,16 +721,17 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     showToast('info', 'Complete all lessons in this module to unlock the AI Scenario.');
                     return;
                   }
+                  setJustCompletedLessonId(null);
                   setActiveLessonIndex(lessons.length);
                 }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                className={`${buttonHeightClass} px-4 py-2 rounded-xl text-xs font-semibold border transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${
                   isScenarioScreen
-                    ? 'bg-sky-600 border-sky-600 text-white shadow-sm cursor-pointer'
+                    ? 'bg-indigo-700 border-indigo-700 text-white shadow-xs cursor-pointer'
                     : isModuleCompleted
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer'
                     : allLessonsDone
-                    ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 cursor-pointer'
-                    : 'bg-slate-100/60 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                    ? 'bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 hover:bg-teal-100 cursor-pointer'
+                    : 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                 }`}
               >
                 {isModuleCompleted ? (
@@ -571,17 +785,18 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           />
         )}
 
-        {/* Active Lesson Card */}
+        {/* Focused Step-by-Step Lesson Reader */}
         {!loadingLessons && !lessonError && !isScenarioScreen && currentLesson && (
-          <article className="aegis-card p-6 sm:p-8 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
-                <span>Lesson {activeLessonIndex + 1} of {lessons.length}</span>
+          <article className="aegis-card p-6 sm:p-8 space-y-7">
+            {/* Reader Step Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-[var(--aegis-border)]">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                <span>Step {activeLessonIndex + 1} of {lessons.length}</span>
                 {isCurrentLessonDone && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4" />
                       Completed
                     </span>
                   </>
@@ -592,10 +807,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                 type="button"
                 disabled={completingLesson || isCurrentLessonDone}
                 onClick={handleMarkComplete}
-                className={`min-h-[44px] px-4 py-2 text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-2 ${
+                className={`${buttonHeightClass} px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 ${
                   isCurrentLessonDone
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-default'
-                    : 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm cursor-pointer disabled:opacity-60'
+                    : 'aegis-btn-primary cursor-pointer disabled:opacity-60'
                 }`}
               >
                 {completingLesson ? (
@@ -617,90 +832,151 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
               </button>
             </div>
 
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mb-3">
-                  {currentLesson.title}
-                </h2>
-                <p className={`${isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed'} text-slate-700 dark:text-slate-300`}>
-                  {currentLesson.explanation}
-                </p>
-              </div>
+            {/* Reduced-Motion-Safe Lesson Completion Celebration */}
+            {justCompletedLessonId === currentLesson.id && (
+              <div
+                role="status"
+                className="aegis-scale-in rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-indigo-50/70 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-indigo-950/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="relative w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <span className="aegis-shield-glow absolute inset-0 rounded-2xl bg-emerald-400/35 pointer-events-none" aria-hidden="true" />
+                    <Award className="w-6 h-6 relative z-10" />
+                  </div>
+                  <div>
+                    <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                      {activeLessonIndex + 1 < lessons.length
+                        ? `Lesson ${activeLessonIndex + 1} Complete!`
+                        : 'All Lessons Complete — Scenario Unlocked!'}
+                    </p>
+                    <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 font-medium">
+                      Great work reinforcing your scam defenses. Ready for the next step?
+                    </p>
+                  </div>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-2xl p-5 sm:p-6">
-                  <h3 className="font-bold text-rose-700 dark:text-rose-400 text-sm mb-3 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>Red Flags to Watch For</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJustCompletedLessonId(null);
+                    if (activeLessonIndex + 1 < lessons.length) {
+                      setActiveLessonIndex(activeLessonIndex + 1);
+                    } else if (allLessonsDone) {
+                      setActiveLessonIndex(lessons.length);
+                    }
+                  }}
+                  className={`${buttonHeightClass} px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0`}
+                >
+                  <span>
+                    {activeLessonIndex + 1 < lessons.length ? 'Continue to Next Lesson' : 'Start AI Scenario'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Main Lesson Explanation with Large Readable Typography */}
+            <div className="space-y-3">
+              <h2 className={`${isSenior ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} font-extrabold text-slate-900 dark:text-slate-100`}>
+                {currentLesson.title}
+              </h2>
+              <p className={`${isSenior ? 'text-lg sm:text-xl leading-relaxed' : 'text-base sm:text-lg leading-relaxed'} text-slate-700 dark:text-slate-200`}>
+                {currentLesson.explanation}
+              </p>
+            </div>
+
+            {/* Distinct Block 1: Red Flags */}
+            <section className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 p-5 sm:p-6 space-y-3">
+              <div className="flex items-center gap-2.5 text-rose-800 dark:text-rose-300">
+                <div className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-900/50 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <h3 className={`${isSenior ? 'text-lg' : 'text-base'} font-bold`}>Red Flags</h3>
+              </div>
+              <ul className={`space-y-2.5 ${isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed'} text-slate-800 dark:text-slate-200`}>
+                {currentLesson.redFlags?.map((flag: string, i: number) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span className="text-rose-600 dark:text-rose-400 font-bold mt-0.5 shrink-0" aria-hidden="true">•</span>
+                    <span>{flag}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Distinct Block 2: Real Example */}
+            {currentLesson.examples && currentLesson.examples.length > 0 && (
+              <section className="rounded-2xl border border-[var(--aegis-border-strong)] bg-[var(--aegis-surface-subtle)] p-5 sm:p-6 space-y-3">
+                <div className="flex items-center gap-2.5 text-indigo-800 dark:text-indigo-300">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-950/70 flex items-center justify-center shrink-0">
+                    <MessageSquareQuote className="w-4 h-4" />
+                  </div>
+                  <h3 className={`${isSenior ? 'text-lg' : 'text-base'} font-bold`}>
+                    Real {currentLesson.examples.length > 1 ? 'Examples' : 'Example'}
                   </h3>
-                  <ul className={`space-y-2 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300`}>
-                    {currentLesson.redFlags?.map((flag: string, i: number) => (
+                </div>
+                <div className="space-y-2.5">
+                  {currentLesson.examples.map((ex: string, i: number) => (
+                    <blockquote
+                      key={i}
+                      className={`${isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed'} text-slate-800 dark:text-slate-100 font-mono bg-[var(--aegis-surface)] p-4 rounded-xl border border-[var(--aegis-border)]`}
+                    >
+                      {ex}
+                    </blockquote>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Distinct Block 3: Do and Don't (2 columns on desktop, stacked on mobile / Senior) */}
+            <section className="space-y-3">
+              <h3 className={`${isSenior ? 'text-lg' : 'text-base'} font-bold text-slate-900 dark:text-slate-100`}>
+                Do and Don&apos;t
+              </h3>
+              <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2'} gap-4`}>
+                {/* DO Column */}
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm sm:text-base">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Do</span>
+                  </div>
+                  <ul className={`space-y-2.5 ${isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed'} text-slate-800 dark:text-slate-200`}>
+                    {currentLesson.dosAndDonts?.dos?.map((d: string, i: number) => (
                       <li key={i} className="flex items-start gap-2">
-                        <span className="text-rose-500 font-bold" aria-hidden="true">•</span>
-                        <span>{flag}</span>
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
+                        <span>{d}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl p-5 sm:p-6">
-                  <h3 className="font-bold text-emerald-700 dark:text-emerald-400 text-sm mb-3 flex items-center gap-2">
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span>Do&apos;s and Don&apos;ts</span>
-                  </h3>
-                  <div className={`space-y-3 ${isSenior ? 'text-sm' : 'text-xs'}`}>
-                    <div>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400 block mb-1">Do:</span>
-                      <ul className="space-y-1.5 text-slate-700 dark:text-slate-300">
-                        {currentLesson.dosAndDonts?.dos?.map((d: string, i: number) => (
-                          <li key={i} className="flex items-start gap-1.5">
-                            <span className="text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">✓</span>
-                            <span>{d}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-rose-700 dark:text-rose-400 block mb-1">Don&apos;t:</span>
-                      <ul className="space-y-1.5 text-slate-700 dark:text-slate-300">
-                        {currentLesson.dosAndDonts?.donts?.map((d: string, i: number) => (
-                          <li key={i} className="flex items-start gap-1.5">
-                            <span className="text-rose-600 dark:text-rose-400 font-bold" aria-hidden="true">✗</span>
-                            <span>{d}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                {/* DON'T Column */}
+                <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/20 p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-bold text-sm sm:text-base">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>Don&apos;t</span>
                   </div>
+                  <ul className={`space-y-2.5 ${isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed'} text-slate-800 dark:text-slate-200`}>
+                    {currentLesson.dosAndDonts?.donts?.map((d: string, i: number) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <X className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-1" />
+                        <span>{d}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
-
-              {currentLesson.examples && currentLesson.examples.length > 0 && (
-                <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 sm:p-6 space-y-3">
-                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                    Real-World {currentLesson.examples.length > 1 ? 'Examples' : 'Example'}
-                  </h3>
-                  <div className="space-y-2">
-                    {currentLesson.examples.map((ex: string, i: number) => (
-                      <p
-                        key={i}
-                        className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-200 italic font-mono bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800`}
-                      >
-                        {ex}
-                      </p>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            </section>
 
             {/* Previous / Next Navigation Bar */}
-            <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="pt-6 border-t border-[var(--aegis-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={activeLessonIndex === 0}
-                onClick={() => setActiveLessonIndex((idx) => Math.max(0, idx - 1))}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => {
+                  setJustCompletedLessonId(null);
+                  setActiveLessonIndex((idx) => Math.max(0, idx - 1));
+                }}
+                className={`${buttonHeightClass} px-4 py-2.5 rounded-xl border border-[var(--aegis-border-strong)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer`}
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Previous Lesson</span>
@@ -708,7 +984,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                 {!canGoNext && (
-                  <span className="text-xs text-slate-500 dark:text-slate-400 text-center sm:text-right">
+                  <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 text-center sm:text-right">
                     Mark this lesson complete to unlock next step
                   </span>
                 )}
@@ -716,13 +992,14 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   type="button"
                   disabled={!canGoNext}
                   onClick={() => {
+                    setJustCompletedLessonId(null);
                     if (activeLessonIndex + 1 < lessons.length) {
                       setActiveLessonIndex(activeLessonIndex + 1);
                     } else if (allLessonsDone) {
                       setActiveLessonIndex(lessons.length);
                     }
                   }}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                  className={`${buttonHeightClass} px-5 py-2.5 rounded-xl aegis-btn-primary disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed transition-colors`}
                 >
                   <span>
                     {activeLessonIndex + 1 < lessons.length ? 'Next Lesson' : 'Proceed to AI Scenario'}
@@ -746,7 +1023,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                     Scenario Locked
                   </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                  <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400 max-w-md mx-auto`}>
                     Complete all {lessons.length} lessons in this module to unlock the final AI scenario assessment.
                   </p>
                 </div>
@@ -756,24 +1033,24 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     const nextIdx = lessons.findIndex((l) => !completedLessons.includes(l.id));
                     setActiveLessonIndex(nextIdx !== -1 ? nextIdx : 0);
                   }}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold cursor-pointer"
+                  className={`${buttonHeightClass} px-5 py-2.5 rounded-xl aegis-btn-primary text-sm font-semibold cursor-pointer`}
                 >
                   Go to Next Incomplete Lesson
                 </button>
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--aegis-border)]">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
                       <Sparkles className="w-5 h-5" />
                     </div>
                     <div>
                       <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-                        Module-End Scenario Assessment
+                        Module Scenario Assessment
                       </h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Apply what you learned to earn your module completion score and bonus XP
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                        Inspect the realistic message below and explain your defense steps
                       </p>
                     </div>
                   </div>
@@ -781,19 +1058,23 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveLessonIndex(Math.max(0, lessons.length - 1))}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className={`${buttonHeightClass} px-3.5 py-2 rounded-xl border border-[var(--aegis-border-strong)] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors`}
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Review Lessons</span>
                   </button>
                 </div>
 
-                <div className="bg-sky-50/60 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 rounded-2xl p-5 sm:p-6 space-y-2">
-                  <h3 className="font-bold text-sky-900 dark:text-sky-200 text-sm">Scenario Challenge</h3>
-                  <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-800 dark:text-slate-200 leading-relaxed`}>
-                    {scenarioPromptText}
-                  </p>
-                </div>
+                {/* Realistic Channel-Specific HTML/CSS Message Mockup */}
+                <ScenarioMessageMockup
+                  scamType={selectedModule.scamType}
+                  channel={scenarioMockup.channel}
+                  senderLabel={scenarioMockup.senderLabel}
+                  title={scenarioMockup.title}
+                  messageContent={scenarioMockup.messageContent}
+                  contextNote={scenarioPromptText}
+                  isSenior={isSenior}
+                />
 
                 {scenarioError && (
                   <ErrorStateCard
@@ -808,10 +1089,10 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                 {!evaluationResult ? (
                   <form onSubmit={handleEvaluateScenario} className="space-y-4" noValidate>
                     <div>
-                      <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center justify-between mb-2">
                         <label
                           htmlFor="scenario-response-input"
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                          className={`block ${isSenior ? 'text-sm' : 'text-xs'} font-semibold text-slate-700 dark:text-slate-300`}
                         >
                           Your Response / Action Plan
                         </label>
@@ -821,7 +1102,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       </div>
                       <textarea
                         id="scenario-response-input"
-                        rows={4}
+                        rows={isSenior ? 5 : 4}
                         disabled={evaluating}
                         value={scenarioAnswer}
                         onChange={(e) => {
@@ -831,14 +1112,12 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         aria-invalid={Boolean(scenarioValidationError)}
                         aria-describedby={scenarioValidationError ? 'scenario-val-err' : undefined}
                         placeholder="Describe what red flags you noticed and the exact steps you would take..."
-                        className={`w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} bg-slate-50 dark:bg-slate-800 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 disabled:opacity-60 ${
-                          scenarioValidationError
-                            ? 'border-rose-400 dark:border-rose-600'
-                            : 'border-slate-200 dark:border-slate-700'
+                        className={`aegis-input w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} disabled:opacity-60 ${
+                          scenarioValidationError ? '!border-rose-500' : ''
                         }`}
                       />
                       {scenarioValidationError && (
-                        <p id="scenario-val-err" className="text-xs text-rose-600 dark:text-rose-400 mt-1">
+                        <p id="scenario-val-err" className="text-xs text-rose-600 dark:text-rose-400 mt-1.5 font-medium">
                           {scenarioValidationError}
                         </p>
                       )}
@@ -848,7 +1127,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                       <button
                         type="submit"
                         disabled={evaluating}
-                        className="min-h-[44px] py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-2xl shadow-md transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                        className={`${buttonHeightClass} py-3 px-6 aegis-btn-primary disabled:opacity-60 font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
                       >
                         {evaluating ? (
                           <>
@@ -865,57 +1144,157 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     </div>
                   </form>
                 ) : (
-                  <div className="space-y-6 bg-slate-50 dark:bg-slate-800/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-700">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-700">
-                      <div>
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg">AI Evaluation Results</h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {evaluationResult.score >= 85
-                            ? 'Excellent Defense — You spotted the threat cleanly.'
-                            : evaluationResult.score >= 65
-                            ? 'Good Vigilance — Solid habits with minor refinements.'
-                            : 'Needs Review — Check the guidance below and try again.'}
-                        </p>
+                  <div className="space-y-6 bg-[var(--aegis-surface-subtle)] p-5 sm:p-6 rounded-2xl border border-[var(--aegis-border)]">
+                    {(evaluationResult.isFallback || evaluationResult.feedbackMode === 'basic') && (
+                      <div
+                        role="status"
+                        className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <span className="inline-block text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                              {evaluationResult.isPreview && !evaluationResult.alreadyRewarded
+                                ? 'Basic feedback (Preview)'
+                                : 'Basic feedback'}
+                            </span>
+                            <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
+                              {formatAiBusyMessage('evaluation', evaluationResult.retryAfterSec)}{' '}
+                              {evaluationResult.isPreview && !evaluationResult.alreadyRewarded
+                                ? 'Your XP reward and final score are not saved until AI evaluation succeeds.'
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+                        {lastSubmittedAnswer.trim().length >= 15 && (
+                          <button
+                            type="button"
+                            disabled={evaluating}
+                            onClick={() => runScenarioEvaluation(lastSubmittedAnswer)}
+                            className={`${buttonHeightClass} px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors`}
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${evaluating ? 'animate-spin' : ''}`} />
+                            <span>{evaluating ? 'Retrying AI...' : 'Retry AI Feedback'}</span>
+                          </button>
+                        )}
                       </div>
-                      <div className="flex items-center gap-3 tabular-nums">
-                        <div className="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
-                          <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Score</span>
-                          <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-                            {evaluationResult.score} / 100
-                          </span>
+                    )}
+
+                    {(() => {
+                      const isBasicResult = Boolean(evaluationResult.isFallback || evaluationResult.feedbackMode === 'basic');
+                      const isUncommittedPreview = isBasicResult && !evaluationResult.alreadyRewarded;
+                      const xpValue =
+                        typeof evaluationResult.displayXpPreserved === 'number'
+                          ? evaluationResult.displayXpPreserved
+                          : evaluationResult.xpAwarded;
+
+                      return (
+                        <div className="aegis-scale-in flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-5 border-b border-[var(--aegis-border)]">
+                          <div className="flex items-center gap-4">
+                            <ScoreRing
+                              score={evaluationResult.score}
+                              isPreview={isUncommittedPreview}
+                              isSenior={isSenior}
+                            />
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                                <span
+                                  className={
+                                    isUncommittedPreview
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : evaluationResult.score >= 85
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : evaluationResult.score >= 65
+                                      ? 'text-indigo-700 dark:text-indigo-300'
+                                      : 'text-amber-700 dark:text-amber-300'
+                                  }
+                                >
+                                  {isBasicResult
+                                    ? isUncommittedPreview
+                                      ? 'Basic feedback (Preview)'
+                                      : 'Basic feedback'
+                                    : evaluationResult.score >= 85
+                                    ? 'Excellent Defense'
+                                    : evaluationResult.score >= 65
+                                    ? 'Good Vigilance'
+                                    : 'Needs Review'}
+                                </span>
+                                <span aria-hidden="true" className="text-slate-400">·</span>
+                                <span className="text-slate-600 dark:text-slate-300">
+                                  {isUncommittedPreview ? 'Uncommitted Preview' : 'Module Assessment'}
+                                </span>
+                              </div>
+                              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg sm:text-xl">
+                                {isUncommittedPreview
+                                  ? 'Basic Feedback Preview'
+                                  : isBasicResult
+                                  ? 'Basic Feedback Results'
+                                  : 'AI Evaluation Results'}
+                              </h3>
+                              <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
+                                {isUncommittedPreview
+                                  ? 'Retry AI feedback when ready to lock in your score and XP reward.'
+                                  : isBasicResult
+                                  ? 'Rubric checklist check while the AI coach recovers.'
+                                  : evaluationResult.score >= 85
+                                  ? 'You spotted the threat cues and chose safe verification steps.'
+                                  : evaluationResult.score >= 65
+                                  ? 'Solid awareness with a few defense details you can tighten.'
+                                  : 'Review the guidance below and feel free to practice again.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0">
+                            {isUncommittedPreview ? (
+                              <div className="px-4 py-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-center">
+                                <span className="block text-[11px] font-semibold">XP Reward</span>
+                                <span className="text-sm font-extrabold">Pending AI</span>
+                              </div>
+                            ) : (
+                              <div className="px-4 py-2.5 rounded-xl bg-indigo-700 text-white text-center shadow-xs">
+                                <span className="block text-[11px] font-semibold text-indigo-100">XP Earned</span>
+                                <span className="text-lg font-extrabold inline-flex items-center gap-1 tabular-nums">
+                                  <Trophy className="w-4 h-4" />
+                                  +{xpValue} XP
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="px-4 py-2 rounded-xl bg-sky-600 text-white text-center shadow-xs">
-                          <span className="block text-xs font-semibold text-sky-100">Earned</span>
-                          <span className="text-lg font-extrabold inline-flex items-center gap-1">
-                            <Trophy className="w-4 h-4" />+{evaluationResult.xpAwarded} XP
-                          </span>
-                        </div>
+                      );
+                    })()}
+
+                    <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2'} gap-4 ${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
+                      <div className="p-4 sm:p-5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 space-y-1.5">
+                        <strong className="text-emerald-800 dark:text-emerald-300 block">What You Did Right</strong>
+                        <p>{evaluationResult.whatTheyDidRight}</p>
+                      </div>
+                      <div className="p-4 sm:p-5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 space-y-1.5">
+                        <strong className="text-amber-800 dark:text-amber-300 block">What to Improve</strong>
+                        <p>{evaluationResult.whatToImprove}</p>
                       </div>
                     </div>
 
-                    <div className={`space-y-3 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
-                      <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60">
-                        <strong className="text-emerald-800 dark:text-emerald-300 block mb-1">What You Did Right</strong>
-                        <p>{evaluationResult.whatTheyDidRight}</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60">
-                        <strong className="text-amber-800 dark:text-amber-300 block mb-1">Areas to Improve</strong>
-                        <p>{evaluationResult.whatToImprove}</p>
-                      </div>
-                      <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                        <strong className="text-sky-600 dark:text-sky-400 block mb-1">Aegis AI Feedback</strong>
-                        <p>{evaluationResult.feedback}</p>
-                      </div>
+                    <div className={`p-4 sm:p-5 rounded-xl bg-[var(--aegis-surface)] border border-[var(--aegis-border)] ${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed space-y-1.5`}>
+                      <strong className="text-indigo-700 dark:text-indigo-300 block">
+                        {evaluationResult.isFallback || evaluationResult.feedbackMode === 'basic'
+                          ? 'Basic Rubric Feedback'
+                          : 'Aegis AI Feedback'}
+                      </strong>
+                      <p>{evaluationResult.feedback}</p>
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                       <button
                         type="button"
+                        disabled={evaluating}
                         onClick={() => {
                           setEvaluationResult(null);
                           setScenarioAnswer('');
+                          setScenarioError('');
                         }}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold cursor-pointer"
+                        className={`${buttonHeightClass} px-4 py-2.5 rounded-xl border border-[var(--aegis-border-strong)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-semibold cursor-pointer disabled:opacity-50`}
                       >
                         Practice Scenario Again
                       </button>
@@ -924,7 +1303,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         <button
                           type="button"
                           onClick={onBackToModules}
-                          className="min-h-[44px] px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl cursor-pointer"
+                          className={`${buttonHeightClass} px-5 py-2.5 bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-sm rounded-xl cursor-pointer`}
                         >
                           Back to Modules
                         </button>
@@ -937,7 +1316,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                               setScenarioAnswer('');
                               onSelectModule(nextModule);
                             }}
-                            className="min-h-[44px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+                            className={`${buttonHeightClass} px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer`}
                           >
                             <span>Next Module</span>
                             <ArrowRight className="w-4 h-4" />
@@ -959,81 +1338,116 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
   // MODULES CATALOG VIEW
   // ==========================
   const completedModulesCount = moduleStates.filter((s) => s.isCompleted).length;
+  const isSenior = userCategory === 'senior';
+  const catalogButtonHeight = isSenior ? 'min-h-[48px]' : 'min-h-[44px]';
 
   return (
     <div className="aegis-fade-in space-y-6 pb-16">
       {toastBanner}
 
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-            Learning Modules
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Master {modules.length || 15} scam defense modules ·{' '}
-            <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-              {completedModulesCount} / {modules.length || 15} completed
-            </span>
-          </p>
-        </div>
-
-        <div className="relative w-full md:w-72">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
-            <Search className="w-4 h-4" />
+      <PageHeader
+        patterned
+        isSenior={isSenior}
+        icon={<BookOpen className="w-5 h-5" />}
+        eyebrow={`${isSenior ? 'Senior Citizen Track' : 'Student Track'} · ${completedModulesCount} of ${modules.length || 15} completed`}
+        title="Learning Modules"
+        description={`Master ${modules.length || 15} real-world scam defense modules with step-by-step lessons and AI evaluation scenarios.`}
+        actions={
+          <div className="relative w-full sm:w-72">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400">
+              <Search className="w-4 h-4" />
+            </div>
+            <input
+              type="text"
+              aria-label="Search scam modules"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search modules..."
+              className="aegis-input w-full pl-10 pr-10 py-2 text-sm"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
-          <input
-            type="text"
-            aria-label="Search scam modules"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search modules..."
-            className="w-full min-h-[44px] pl-10 pr-10 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 shadow-xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
+        }
+      />
 
-      {/* Filter Tabs */}
-      <div className="aegis-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filter modules">
-        {[
-          { id: 'all' as const, label: 'All' },
-          { id: 'unlocked' as const, label: 'Unlocked' },
-          { id: 'in_progress' as const, label: 'In Progress' },
-          { id: 'completed' as const, label: 'Completed' },
-          { id: 'locked' as const, label: 'Locked' },
-        ].map((tab) => {
-          const active = statusFilter === tab.id;
-          return (
+      {/* Status Filter Tabs + Scam-Type Filter Chips */}
+      <div className="space-y-3">
+        <div className="aegis-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filter modules by progress">
+          {[
+            { id: 'all' as const, label: 'All' },
+            { id: 'unlocked' as const, label: 'Unlocked' },
+            { id: 'in_progress' as const, label: 'In Progress' },
+            { id: 'completed' as const, label: 'Completed' },
+            { id: 'locked' as const, label: 'Locked' },
+          ].map((tab) => {
+            const active = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStatusFilter(tab.id)}
+                className={`${catalogButtonHeight} px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-indigo-700 text-white shadow-xs'
+                    : 'bg-[var(--aegis-surface)] border border-[var(--aegis-border)] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {scamTypeChips.length > 0 && (
+          <div className="aegis-scroll-x flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Filter modules by scam type">
             <button
-              key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              aria-pressed={scamTypeFilter === 'all'}
+              onClick={() => setScamTypeFilter('all')}
+              className={`${catalogButtonHeight} px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                scamTypeFilter === 'all'
+                  ? 'bg-teal-700 border-teal-700 text-white shadow-xs'
+                  : 'bg-[var(--aegis-surface-subtle)] border-[var(--aegis-border)] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              {tab.label}
+              All Topics
             </button>
-          );
-        })}
+            {scamTypeChips.map((chip) => {
+              const active = scamTypeFilter === chip.scamType;
+              return (
+                <button
+                  key={chip.scamType}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setScamTypeFilter(active ? 'all' : chip.scamType)}
+                  className={`${catalogButtonHeight} px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    active
+                      ? 'bg-teal-700 border-teal-700 text-white shadow-xs'
+                      : 'bg-[var(--aegis-surface-subtle)] border-[var(--aegis-border)] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Modules Catalog Loading Skeleton */}
       {modulesLoading && modules.length === 0 ? (
-        <LoadingCardGridSkeleton count={6} columns="3" label="Loading modules" />
+        <LoadingCardGridSkeleton count={6} columns={isSenior ? '1' : '3'} label="Loading modules" />
       ) : modulesError && modules.length === 0 ? (
         /* Catalog Error State */
         <ErrorStateCard
@@ -1041,31 +1455,41 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
           message={modulesError}
           onRetry={onRetryModules ? () => onRetryModules() : undefined}
           retryLabel="Retry Loading Modules"
-          isSenior={userCategory === 'senior'}
+          isSenior={isSenior}
         />
       ) : filteredModuleStates.length === 0 ? (
         /* Empty Search / Filter State */
         <EmptyStateCard
           icon={<Search className="w-6 h-6" />}
           title="No matching modules"
-          description="Try a different search term or reset your active module filter."
-          isSenior={userCategory === 'senior'}
+          description="Try a different search term or reset your active module filters."
+          isSenior={isSenior}
           actions={[
             {
               label: 'Reset Filters',
               onClick: () => {
                 setSearchQuery('');
                 setStatusFilter('all');
+                setScamTypeFilter('all');
               },
             },
           ]}
         />
       ) : (
-        /* Module Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        /* Module Grid (Single column in Senior mode) */
+        <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2 lg:grid-cols-3'} gap-6`}>
           {filteredModuleStates.map(
-            ({ mod, isCompleted, completedLessons, totalLessons, progressPercent, isUnlocked, unlockRequirement }) => {
+            ({ mod, idx, isCompleted, completedLessons, totalLessons, progressPercent, isUnlocked, unlockRequirement }) => {
               const completedCount = Math.min(totalLessons, completedLessons.length);
+              const inProgress = !isCompleted && completedCount > 0;
+              const difficultyLabel = getModuleDifficulty(mod, idx);
+              const statusText = isCompleted
+                ? 'Completed'
+                : !isUnlocked
+                ? 'Locked'
+                : inProgress
+                ? 'In progress'
+                : 'Not started';
 
               return (
                 <button
@@ -1081,60 +1505,101 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                     setScenarioAnswer('');
                     setScenarioValidationError('');
                     setScenarioError('');
+                    setJustCompletedLessonId(null);
                     onSelectModule(mod);
                   }}
-                  className={`text-left p-6 flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                  className={`text-left p-6 flex flex-col justify-between group focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 ${
                     isUnlocked
                       ? 'aegis-card-interactive cursor-pointer'
                       : 'rounded-[1.25rem] border bg-slate-100/80 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800/80 opacity-85 cursor-not-allowed'
                   }`}
                 >
                   <div>
-                    {/* Module Card Thumbnail Image */}
+                    {/* Pure CSS/SVG Pattern Card Visual */}
                     {(() => {
-                      const modImg = getModuleImage(mod.scamType || mod.id);
+                      const modVisual = getModuleVisual(mod.scamType || mod.id);
+                      const ModIcon = modVisual.icon;
                       return (
-                        <div className="relative w-full h-32 rounded-xl overflow-hidden mb-4 border border-slate-200/80 dark:border-slate-800/80 shadow-xs">
-                          <img
-                            src={modImg.src}
-                            alt={modImg.alt}
-                            loading="lazy"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        <div
+                          className={`relative w-full h-28 rounded-xl overflow-hidden mb-4 bg-gradient-to-br ${modVisual.gradientClass} p-3.5 flex flex-col justify-between text-white`}
+                        >
+                          <div
+                            className={`${
+                              modVisual.patternKind === 'grid' ? 'aegis-pattern-grid' : 'aegis-pattern-dots'
+                            } absolute inset-0 opacity-35 pointer-events-none`}
+                            aria-hidden="true"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent flex items-end p-2.5">
-                            <span className="text-[10px] font-bold text-sky-200 uppercase tracking-widest">{modImg.categoryTheme}</span>
+                          <svg
+                            viewBox="0 0 220 100"
+                            className="absolute right-0 bottom-0 h-full w-36 opacity-20 pointer-events-none"
+                            aria-hidden="true"
+                          >
+                            {modVisual.patternKind === 'waves' ? (
+                              <>
+                                <path d="M20 80 Q 90 40 160 75 T 220 55" stroke="white" strokeWidth="1.75" fill="none" />
+                                <path d="M40 95 Q 110 55 180 88 T 220 75" stroke="white" strokeWidth="1.25" fill="none" />
+                              </>
+                            ) : modVisual.patternKind === 'nodes' ? (
+                              <>
+                                <circle cx="140" cy="35" r="5" fill="white" />
+                                <circle cx="185" cy="25" r="4" fill="white" />
+                                <circle cx="170" cy="70" r="6" fill="white" />
+                                <path d="M140 35 L185 25 L170 70 Z" stroke="white" strokeWidth="1.25" fill="none" />
+                              </>
+                            ) : (
+                              <>
+                                <circle cx="170" cy="30" r="42" stroke="white" strokeWidth="1.5" fill="none" />
+                                <circle cx="170" cy="30" r="22" stroke="white" strokeWidth="1.5" strokeDasharray="4 4" fill="none" />
+                              </>
+                            )}
+                          </svg>
+                          <div className="relative z-10 flex items-center justify-between gap-2">
+                            <div className="w-9 h-9 rounded-lg bg-white/15 backdrop-blur-xs flex items-center justify-center">
+                              <ModIcon className="w-5 h-5 text-white" />
+                            </div>
+                            <span className="text-[11px] font-semibold text-white/90 tabular-nums">
+                              Module {mod.id.replace('mod-', '')}
+                            </span>
                           </div>
+                          <span className={`relative z-10 text-[10px] font-bold uppercase tracking-widest ${modVisual.accentColor}`}>
+                            {modVisual.categoryTheme}
+                          </span>
                         </div>
                       );
                     })()}
 
-                    <div className="flex items-center justify-between gap-2 mb-3 text-xs">
-                      <span className="font-bold text-sky-600 dark:text-sky-400">
-                        Module {mod.id.replace('mod-', '')}
+                    <div className="flex items-center justify-between gap-2 mb-2.5 text-xs">
+                      <span className="font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
+                        {difficultyLabel} · {totalLessons} lessons
                       </span>
 
                       {isCompleted ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Completed
+                          {statusText}
                         </span>
                       ) : !isUnlocked ? (
                         <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 font-semibold">
                           <Lock className="w-3.5 h-3.5" />
-                          Locked
+                          {statusText}
+                        </span>
+                      ) : inProgress ? (
+                        <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300 font-semibold">
+                          <Unlock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          {statusText}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 font-medium tabular-nums">
-                          <Unlock className="w-3.5 h-3.5 text-sky-500" />
-                          {completedCount} / {totalLessons} lessons
+                        <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 font-medium">
+                          <Unlock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          {statusText}
                         </span>
                       )}
                     </div>
 
-                    <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+                    <h2 className={`${isSenior ? 'text-xl' : 'text-lg'} font-bold text-slate-900 dark:text-slate-100 mb-2 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors`}>
                       {mod.title}
                     </h2>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-5">
+                    <p className={`${isSenior ? 'text-base' : 'text-xs sm:text-sm'} text-slate-600 dark:text-slate-400 leading-relaxed mb-5`}>
                       {mod.description}
                     </p>
                   </div>
@@ -1142,7 +1607,7 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                   <div className="space-y-4">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
-                        <span>Progress</span>
+                        <span>{completedCount} of {totalLessons} lessons</span>
                         <span>{progressPercent}%</span>
                       </div>
                       <div
@@ -1151,27 +1616,27 @@ export const ModulesView: React.FC<ModulesViewProps> = ({
                         aria-valuenow={progressPercent}
                         aria-valuemin={0}
                         aria-valuemax={100}
-                        className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden"
+                        className="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden"
                       >
                         <div
                           className={`h-full transition-all duration-300 ${
-                            isCompleted ? 'bg-emerald-500' : 'bg-sky-600'
+                            isCompleted ? 'bg-emerald-600' : 'bg-indigo-700 dark:bg-indigo-400'
                           }`}
                           style={{ width: `${progressPercent}%` }}
                         />
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs font-semibold pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <div className={`flex items-center justify-between text-xs sm:text-sm font-semibold pt-3 border-t border-[var(--aegis-border)] ${isSenior ? 'min-h-[44px]' : ''}`}>
                       {!isUnlocked ? (
                         <span className="text-slate-600 dark:text-slate-400 truncate pr-2">{unlockRequirement}</span>
                       ) : (
-                        <span className="text-sky-600 dark:text-sky-400">
-                          {isCompleted ? 'Review Module' : completedCount > 0 ? 'Resume Module' : 'Start Learning'}
+                        <span className="text-indigo-700 dark:text-indigo-300">
+                          {isCompleted ? 'Review Module' : inProgress ? 'Resume Module' : 'Start Learning'}
                         </span>
                       )}
                       {isUnlocked ? (
-                        <ArrowRight className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:translate-x-1 transition-transform shrink-0" />
+                        <ArrowRight className="w-4 h-4 text-indigo-700 dark:text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
                       ) : (
                         <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                       )}

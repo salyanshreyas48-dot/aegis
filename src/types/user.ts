@@ -39,6 +39,8 @@ export interface UserProfileData {
   studyReminders: boolean;
   notifications: NotificationSettings;
   isPublic?: boolean;
+  lastActivityLogId?: string | null;
+  lastStreakDay?: number;
   createdAt: string;
   lastActiveDate: string;
 }

@@ -22,12 +22,12 @@ export const ToastBanner: React.FC<{
     <div
       role="status"
       aria-live="polite"
-      className={`aegis-toast-in fixed bottom-5 right-4 sm:right-5 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-3 rounded-xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
+      className={`aegis-toast-in fixed bottom-20 lg:bottom-5 right-4 sm:right-5 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-3 rounded-xl border shadow-lg flex items-center gap-3 text-sm font-medium ${
         type === 'success'
           ? 'bg-emerald-50 dark:bg-emerald-950/95 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100'
           : type === 'error'
           ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-100'
-          : 'bg-sky-50 dark:bg-sky-950/95 border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-100'
+          : 'bg-indigo-50 dark:bg-indigo-950/95 border-indigo-200 dark:border-indigo-800 text-indigo-950 dark:text-indigo-100'
       }`}
     >
       {type === 'success' ? (
@@ -35,7 +35,7 @@ export const ToastBanner: React.FC<{
       ) : type === 'error' ? (
         <AlertCircle className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
       ) : (
-        <Info className="w-5 h-5 shrink-0 text-sky-600 dark:text-sky-400" />
+        <Info className="w-5 h-5 shrink-0 text-indigo-700 dark:text-indigo-300" />
       )}
       <span className="flex-1 leading-snug">{message}</span>
       <button
@@ -168,8 +168,8 @@ export const EmptyStateCard: React.FC<{
               onClick={act.onClick}
               className={`${touchTarget} px-5 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                 act.variant === 'secondary'
-                  ? 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  : 'bg-sky-600 hover:bg-sky-700 text-white shadow-xs'
+                  ? 'border border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'bg-indigo-700 hover:bg-indigo-800 text-white shadow-xs'
               }`}
             >
               {act.icon}
@@ -198,11 +198,13 @@ export const LoadingListSkeleton: React.FC<{
 
 export const LoadingCardGridSkeleton: React.FC<{
   count?: number;
-  columns?: '2' | '3' | '4';
+  columns?: '1' | '2' | '3' | '4';
   label?: string;
 }> = ({ count = 3, columns = '3', label = 'Loading cards' }) => {
   const gridClass =
-    columns === '4'
+    columns === '1'
+      ? 'grid-cols-1'
+      : columns === '4'
       ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
       : columns === '2'
       ? 'grid-cols-1 md:grid-cols-2'

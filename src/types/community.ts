@@ -44,6 +44,16 @@ export const DESCRIPTION_MAX_LENGTH = 1500;
 export const OPTIONAL_FIELD_MAX_LENGTH = 500;
 export const FLAG_REASON_MAX_LENGTH = 300;
 
+export type ModerationStatus = 'visible' | 'approved' | 'removed';
+
+export interface CommunityFlagDetail {
+  id: string;
+  reportId: string;
+  userId: string;
+  reason: string;
+  createdAt: string;
+}
+
 export interface CommunityReport {
   id: string;
   authorId: string;
@@ -57,6 +67,7 @@ export interface CommunityReport {
   moneyLost: MoneyLostOption;
   helpfulCount: number;
   flagCount: number;
+  moderationStatus?: ModerationStatus;
   dayNum: number;
   createdAt: string;
 }

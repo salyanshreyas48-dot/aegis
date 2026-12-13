@@ -24,11 +24,16 @@ import {
   History,
   ChevronDown,
   ChevronUp,
+  RefreshCw,
 } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { collection, query, where, getDocs, getDoc, setDoc, doc, limit } from 'firebase/firestore';
 import { getWeekId } from '../../utils/week';
 import { isRealFirebaseUser, readDemoSandbox, updateDemoProfile } from '../../utils/demoStore';
+import { formatAiBusyMessage, getFriendlyErrorMessage } from '../../services/apiClient';
+import { PageHeader } from '../layout/PageHeader';
+import { ScoreRing } from '../common/ScoreRing';
+import { ScenarioMessageMockup } from '../common/ScenarioMessageMockup';
 import {
   ToastBanner,
   ErrorStateCard,
@@ -44,6 +49,9 @@ interface ChallengeEvaluation {
   redFlagsCaught: string[];
   missedRedFlags: string[];
   feedback: string;
+  isFallback?: boolean;
+  feedbackMode?: string;
+  retryAfterSec?: number | null;
 }
 
 interface DailyChallengeScenario {
@@ -58,6 +66,9 @@ interface DailyChallengeScenario {
   correctAction: string;
   difficulty?: string;
   maxXp?: number;
+  isFallback?: boolean;
+  feedbackMode?: string;
+  retryAfterSec?: number | null;
 }
 
 interface WeeklyChallengeStep {
@@ -80,6 +91,9 @@ interface WeeklyChallengeScenario {
   redFlags: string[];
   correctAction: string;
   maxXp?: number;
+  isFallback?: boolean;
+  feedbackMode?: string;
+  retryAfterSec?: number | null;
 }
 
 interface ChallengeRecord {
@@ -202,8 +216,8 @@ function getScoreTier(score: number) {
   if (score >= 65) {
     return {
       label: 'Good Vigilance',
-      textClass: 'text-sky-700 dark:text-sky-300',
-      panelClass: 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800',
+      textClass: 'text-indigo-700 dark:text-indigo-300',
+      panelClass: 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800',
     };
   }
   return {
@@ -259,6 +273,18 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const [weeklySubmitError, setWeeklySubmitError] = useState<string | null>(null);
   const [submittingWeekly, setSubmittingWeekly] = useState(false);
   const [showWeeklyHint, setShowWeeklyHint] = useState(false);
+  const [retryingDailyEval, setRetryingDailyEval] = useState(false);
+  const [retryingWeeklyEval, setRetryingWeeklyEval] = useState(false);
+  const [dailyPreviewEval, setDailyPreviewEval] = useState<{
+    evaluation: any;
+    userResponses: string[];
+    scenario: DailyChallengeScenario;
+  } | null>(null);
+  const [weeklyPreviewEval, setWeeklyPreviewEval] = useState<{
+    evaluation: any;
+    userResponses: string[];
+    scenario: WeeklyChallengeScenario;
+  } | null>(null);
 
   // Toast feedback
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -360,7 +386,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       }
     } catch (err: any) {
       console.error('Error loading challenges history:', err);
-      setLoadError(err?.message || 'Unable to load your challenge state from Firestore.');
+      setLoadError('Unable to load your challenge history right now. Please check your connection and retry.');
     } finally {
       setLoadingState(false);
     }
@@ -426,16 +452,25 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         seenTitles,
       });
       setDailyScenario(scenario);
+      setDailyPreviewEval(null);
       setDailyAnswer('');
       setDailyValidationError('');
       setDailySubmitError(null);
       setShowDailyHint(false);
       await recordSeenScenario('daily', scenario);
-      showToast('success', "Today's unique scenario is ready.");
+      if (scenario?.isFallback) {
+        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec));
+      } else {
+        showToast('success', "Today's unique scenario is ready.");
+      }
     } catch (err: any) {
       console.error('Daily generation error:', err);
-      setDailyGenError(err?.message || "Failed to generate today's challenge. Please try again.");
-      showToast('error', "Could not load today's challenge.");
+      const friendlyMsg = getFriendlyErrorMessage(
+        err,
+        "Unable to load today's challenge right now. Please try again in 30s."
+      );
+      setDailyGenError(friendlyMsg);
+      showToast('error', friendlyMsg);
     } finally {
       setGeneratingDaily(false);
     }
@@ -470,6 +505,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         userResponses: [trimmed],
       });
 
+      const isBasicFallback = Boolean(evaluation?.isFallback || evaluation?.feedbackMode === 'basic');
+      if (isBasicFallback) {
+        setDailyPreviewEval({
+          evaluation,
+          userResponses: [trimmed],
+          scenario: dailyScenario,
+        });
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        return;
+      }
+
       await onSubmitChallengeResult(`daily-${todayStr}`, evaluation.score, evaluation.xpAwarded, {
         type: 'daily',
         title: dailyScenario.title,
@@ -496,12 +542,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         xpAwarded: evaluation.xpAwarded,
         completedAt: new Date().toISOString(),
       };
+      setDailyPreviewEval(null);
       setChallengeRecords((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)]);
       showToast('success', `Daily Challenge completed! Score ${evaluation.score}/100 (+${evaluation.xpAwarded} XP).`);
     } catch (err: any) {
       console.error('Daily submit error:', err);
-      setDailySubmitError(err?.message || 'Unable to submit your response right now. Please retry.');
-      showToast('error', 'Submission failed. Please retry.');
+      const friendlyMsg = getFriendlyErrorMessage(
+        err,
+        'The AI coach is busy right now. Please try again in 30s.'
+      );
+      setDailySubmitError(friendlyMsg);
+      showToast('error', friendlyMsg);
     } finally {
       setSubmittingDaily(false);
     }
@@ -518,17 +569,26 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         weekId: currentWeekId,
       });
       setWeeklyScenario(scenario);
+      setWeeklyPreviewEval(null);
       setWeeklyStepIndex(0);
       setWeeklyAnswers(new Array(scenario.steps?.length || 3).fill(''));
       setWeeklyValidationError('');
       setWeeklySubmitError(null);
       setShowWeeklyHint(false);
       await recordSeenScenario('weekly', scenario);
-      showToast('success', 'Weekend 3-stage challenge is ready.');
+      if (scenario?.isFallback) {
+        showToast('info', formatAiBusyMessage('scenario', scenario.retryAfterSec));
+      } else {
+        showToast('success', 'Weekend 3-stage challenge is ready.');
+      }
     } catch (err: any) {
       console.error('Weekly generation error:', err);
-      setWeeklyGenError(err?.message || 'Failed to generate weekend challenge. Please try again.');
-      showToast('error', 'Could not start weekend challenge.');
+      const friendlyMsg = getFriendlyErrorMessage(
+        err,
+        'Unable to load the weekend challenge right now. Please try again in 30s.'
+      );
+      setWeeklyGenError(friendlyMsg);
+      showToast('error', friendlyMsg);
     } finally {
       setGeneratingWeekly(false);
     }
@@ -584,6 +644,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         userResponses: totalResponses,
       });
 
+      const isBasicFallback = Boolean(evaluation?.isFallback || evaluation?.feedbackMode === 'basic');
+      if (isBasicFallback) {
+        setWeeklyPreviewEval({
+          evaluation,
+          userResponses: totalResponses,
+          scenario: weeklyScenario,
+        });
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        return;
+      }
+
       await onSubmitChallengeResult(`weekly-${currentWeekId}`, evaluation.score, evaluation.xpAwarded, {
         type: 'weekly',
         title: weeklyScenario.title,
@@ -611,14 +682,184 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         xpAwarded: evaluation.xpAwarded,
         completedAt: new Date().toISOString(),
       };
+      setWeeklyPreviewEval(null);
       setChallengeRecords((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)]);
       showToast('success', `Weekly Challenge completed! Score ${evaluation.score}/100 (+${evaluation.xpAwarded} XP).`);
     } catch (err: any) {
       console.error('Weekly submit error:', err);
-      setWeeklySubmitError(err?.message || 'Unable to submit your weekend challenge. Please retry.');
-      showToast('error', 'Weekly submission failed. Please retry.');
+      const friendlyMsg = getFriendlyErrorMessage(
+        err,
+        'The AI coach is busy right now. Please try again in 30s.'
+      );
+      setWeeklySubmitError(friendlyMsg);
+      showToast('error', friendlyMsg);
     } finally {
       setSubmittingWeekly(false);
+    }
+  };
+
+  // Retry AI feedback on an uncommitted preview; commits the once-only reward batch only when real AI succeeds
+  const handleRetryChallengePreview = async (kind: 'daily' | 'weekly') => {
+    const preview = kind === 'daily' ? dailyPreviewEval : weeklyPreviewEval;
+    const isBusy = kind === 'daily' ? retryingDailyEval : retryingWeeklyEval;
+    if (!preview || isBusy || preview.userResponses.length === 0) return;
+
+    if (kind === 'daily') setRetryingDailyEval(true);
+    else setRetryingWeeklyEval(true);
+
+    try {
+      const scenarioData = preview.scenario;
+      const scenarioPrompt =
+        kind === 'weekly' && 'steps' in scenarioData && Array.isArray(scenarioData.steps)
+          ? scenarioData.steps
+              .map((st, idx) => `Stage ${idx + 1} (${st.stageLabel}): ${st.messageContent} — ${st.prompt}`)
+              .join(' | ')
+          : `${scenarioData.description} Message: ${(scenarioData as DailyChallengeScenario).messageContent || ''}`;
+
+      const evaluation = await onEvaluateChallenge({
+        challengeType: kind,
+        scenarioKey: scenarioData.scenarioKey,
+        scenarioTitle: scenarioData.title,
+        scamType: scenarioData.scamType,
+        scenarioPrompt,
+        redFlags: scenarioData.redFlags || [],
+        correctAction: scenarioData.correctAction || '',
+        userResponses: preview.userResponses,
+      });
+
+      const isBasicFallback = Boolean(evaluation?.isFallback || evaluation?.feedbackMode === 'basic');
+      if (isBasicFallback) {
+        if (kind === 'daily' && dailyPreviewEval) {
+          setDailyPreviewEval({ ...dailyPreviewEval, evaluation });
+        } else if (kind === 'weekly' && weeklyPreviewEval) {
+          setWeeklyPreviewEval({ ...weeklyPreviewEval, evaluation });
+        }
+        showToast('info', formatAiBusyMessage('evaluation', evaluation.retryAfterSec));
+        return;
+      }
+
+      if (kind === 'daily') {
+        await onSubmitChallengeResult(`daily-${todayStr}`, evaluation.score, evaluation.xpAwarded, {
+          type: 'daily',
+          title: scenarioData.title,
+          scenarioKey: scenarioData.scenarioKey,
+          scenario: scenarioData,
+          evaluation,
+          userResponses: preview.userResponses,
+          topicsUsed: [scenarioData.scamType],
+        });
+        const newRecord: ChallengeRecord = {
+          id: `${user.uid}_${todayStr}`,
+          userId: user.uid,
+          date: todayStr,
+          weekId: currentWeekId,
+          type: 'daily',
+          title: scenarioData.title,
+          scenarioKey: scenarioData.scenarioKey,
+          scenario: scenarioData,
+          evaluation,
+          userResponses: preview.userResponses,
+          status: 'completed',
+          score: evaluation.score,
+          xpAwarded: evaluation.xpAwarded,
+          completedAt: new Date().toISOString(),
+        };
+        setDailyPreviewEval(null);
+        setChallengeRecords((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)]);
+        showToast('success', `Daily Challenge completed! Score ${evaluation.score}/100 (+${evaluation.xpAwarded} XP).`);
+      } else {
+        const weeklyData = scenarioData as WeeklyChallengeScenario;
+        await onSubmitChallengeResult(`weekly-${currentWeekId}`, evaluation.score, evaluation.xpAwarded, {
+          type: 'weekly',
+          title: weeklyData.title,
+          scenarioKey: weeklyData.scenarioKey,
+          scenario: weeklyData,
+          evaluation,
+          userResponses: preview.userResponses,
+          topicsUsed: weeklyData.topicsCovered || studiedModuleTitles,
+        });
+        const newRecord: ChallengeRecord = {
+          id: `${user.uid}_${currentWeekId}_weekly`,
+          userId: user.uid,
+          date: todayStr,
+          weekId: currentWeekId,
+          type: 'weekly',
+          title: weeklyData.title,
+          scenarioKey: weeklyData.scenarioKey,
+          topicsUsed: weeklyData.topicsCovered,
+          scenario: weeklyData,
+          evaluation,
+          userResponses: preview.userResponses,
+          status: 'completed',
+          score: evaluation.score,
+          xpAwarded: evaluation.xpAwarded,
+          completedAt: new Date().toISOString(),
+        };
+        setWeeklyPreviewEval(null);
+        setChallengeRecords((prev) => [newRecord, ...prev.filter((r) => r.id !== newRecord.id)]);
+        showToast('success', `Weekly Challenge completed! Score ${evaluation.score}/100 (+${evaluation.xpAwarded} XP).`);
+      }
+    } catch (err: any) {
+      showToast('error', getFriendlyErrorMessage(err, 'The AI coach is still busy. Please try again shortly.'));
+    } finally {
+      if (kind === 'daily') setRetryingDailyEval(false);
+      else setRetryingWeeklyEval(false);
+    }
+  };
+
+  // Retry AI feedback ONLY for display on an already-recorded basic-feedback challenge (never writes duplicate XP)
+  const handleRetryChallengeAiFeedback = async (record: ChallengeRecord, kind: 'daily' | 'weekly') => {
+    const isBusy = kind === 'daily' ? retryingDailyEval : retryingWeeklyEval;
+    if (isBusy || !record.userResponses || record.userResponses.length === 0) return;
+
+    if (kind === 'daily') setRetryingDailyEval(true);
+    else setRetryingWeeklyEval(true);
+
+    try {
+      const scenarioData = record.scenario || {};
+      const scenarioPrompt =
+        kind === 'weekly' && Array.isArray(scenarioData.steps)
+          ? scenarioData.steps
+              .map((st: any, idx: number) => `Stage ${idx + 1} (${st.stageLabel}): ${st.messageContent} — ${st.prompt}`)
+              .join(' | ')
+          : `${scenarioData.description || ''} Message: ${scenarioData.messageContent || ''}`;
+
+      const refreshed = await onEvaluateChallenge({
+        challengeType: kind,
+        scenarioKey: record.scenarioKey || scenarioData.scenarioKey,
+        scenarioTitle: record.title,
+        scamType: scenarioData.scamType || 'phishing',
+        scenarioPrompt,
+        redFlags: scenarioData.redFlags || [],
+        correctAction: scenarioData.correctAction || '',
+        userResponses: record.userResponses,
+      });
+
+      setChallengeRecords((prev) =>
+        prev.map((r) =>
+          r.id === record.id
+            ? {
+                ...r,
+                evaluation: {
+                  ...refreshed,
+                  score: r.score,
+                  xpAwarded: r.xpAwarded,
+                },
+              }
+            : r
+        )
+      );
+
+      if (refreshed?.isFallback) {
+        showToast('info', formatAiBusyMessage('evaluation', refreshed.retryAfterSec));
+      } else {
+        showToast('success', 'Personalized AI coach feedback loaded.');
+      }
+    } catch (err: any) {
+      showToast('error', getFriendlyErrorMessage(err, 'The AI coach is still busy. Please try again shortly.'));
+    } finally {
+      if (kind === 'daily') setRetryingDailyEval(false);
+      else setRetryingWeeklyEval(false);
     }
   };
 
@@ -629,26 +870,104 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
 
   const touchButtonHeight = isSenior ? 'min-h-[48px]' : 'min-h-[44px]';
 
-  // Reusable Result Screen Renderer
-  const renderResultScreen = (record: ChallengeRecord, kind: 'daily' | 'weekly') => {
+  // Reusable Result Screen Renderer (supports uncommitted fallback preview mode)
+  const renderResultScreen = (
+    record: ChallengeRecord,
+    kind: 'daily' | 'weekly',
+    previewOpts?: {
+      isPreview?: boolean;
+      onRetryPreview?: () => void;
+      onEditResponse?: () => void;
+    }
+  ) => {
     const evalData = record.evaluation;
     const scenarioData = record.scenario;
     const tier = getScoreTier(record.score);
+    const isPreview = Boolean(previewOpts?.isPreview);
+    const isBasicFeedback = isPreview || Boolean(evalData?.isFallback || evalData?.feedbackMode === 'basic');
+    const isRetryingFeedback = kind === 'daily' ? retryingDailyEval : retryingWeeklyEval;
 
     return (
       <div className="space-y-6 pt-2">
-        {/* Top Score + XP Banner */}
-        <div className={`rounded-2xl border p-5 sm:p-6 ${tier.panelClass}`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className={`w-6 h-6 shrink-0 mt-0.5 ${tier.textClass}`} />
+        {isBasicFeedback && (
+          <div
+            role="status"
+            className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <span className="inline-block text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                  {isPreview ? 'Basic feedback (Preview)' : 'Basic feedback'}
+                </span>
+                <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
+                  {formatAiBusyMessage('evaluation', evalData?.retryAfterSec)}{' '}
+                  {isPreview
+                    ? 'Your once-only XP reward and final score are not saved until AI evaluation succeeds.'
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isPreview && previewOpts?.onEditResponse && (
+                <button
+                  type="button"
+                  disabled={isRetryingFeedback}
+                  onClick={previewOpts.onEditResponse}
+                  className={`${touchButtonHeight} px-3.5 py-2 rounded-xl border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 disabled:opacity-60 text-xs font-semibold cursor-pointer transition-colors`}
+                >
+                  Edit Answer
+                </button>
+              )}
+              {record.userResponses && record.userResponses.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isRetryingFeedback}
+                  onClick={() =>
+                    isPreview && previewOpts?.onRetryPreview
+                      ? previewOpts.onRetryPreview()
+                      : handleRetryChallengeAiFeedback(record, kind)
+                  }
+                  className={`${touchButtonHeight} px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRetryingFeedback ? 'animate-spin' : ''}`} />
+                  <span>{isRetryingFeedback ? 'Retrying AI...' : 'Retry AI Feedback'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Top Score Ring + XP Banner */}
+        <div className={`aegis-scale-in rounded-2xl border p-5 sm:p-6 ${tier.panelClass}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <ScoreRing
+                score={record.score}
+                isPreview={isPreview}
+                isSenior={isSenior}
+              />
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                   <span className={tier.textClass}>{tier.label}</span>
                   <span aria-hidden="true" className="text-slate-400">·</span>
                   <span className="text-slate-600 dark:text-slate-300">
-                    {kind === 'daily' ? 'Daily Challenge Complete' : 'Weekend Challenge Complete'}
+                    {isPreview
+                      ? kind === 'daily'
+                        ? 'Daily Challenge Preview'
+                        : 'Weekend Challenge Preview'
+                      : kind === 'daily'
+                      ? 'Daily Challenge Complete'
+                      : 'Weekend Challenge Complete'}
                   </span>
+                  {isBasicFeedback && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <span className="text-amber-700 dark:text-amber-300">
+                        {isPreview ? 'Basic feedback (Preview)' : 'Basic feedback'}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                   {record.title}
@@ -656,21 +975,21 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-6 shrink-0">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Score</p>
-                <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-                  {record.score}
-                  <span className="text-sm font-semibold text-slate-500">/100</span>
-                </p>
-              </div>
-              <div className="h-10 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">XP Earned</p>
-                <p className="text-2xl font-extrabold text-sky-600 dark:text-sky-400 tabular-nums">
-                  +{record.xpAwarded}
-                </p>
-              </div>
+            <div className="shrink-0">
+              {isPreview ? (
+                <div className="px-4 py-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-center">
+                  <span className="block text-[11px] font-semibold">XP Reward</span>
+                  <span className="text-sm font-extrabold">Pending AI</span>
+                </div>
+              ) : (
+                <div className="px-4 py-2.5 rounded-xl bg-indigo-700 text-white text-center shadow-xs">
+                  <span className="block text-[11px] font-semibold text-indigo-100">XP Earned</span>
+                  <span className="text-lg font-extrabold inline-flex items-center gap-1 tabular-nums">
+                    <Trophy className="w-4 h-4" />
+                    +{record.xpAwarded}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -681,25 +1000,25 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           )}
         </div>
 
-        {/* AI Breakdown Grid */}
+        {/* AI Breakdown Grid (Single column in Senior mode) */}
         {evalData && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-2">
-              <h4 className="font-bold text-emerald-700 dark:text-emerald-400 text-sm flex items-center gap-2">
+          <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2'} gap-4`}>
+            <div className="bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/60 rounded-2xl p-5 space-y-2">
+              <h4 className={`font-bold text-emerald-800 dark:text-emerald-300 ${isSenior ? 'text-base' : 'text-sm'} flex items-center gap-2`}>
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>What You Did Right</span>
               </h4>
-              <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
+              <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
                 {evalData.whatTheyDidRight}
               </p>
             </div>
 
-            <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-2">
-              <h4 className="font-bold text-amber-700 dark:text-amber-400 text-sm flex items-center gap-2">
+            <div className="bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-5 space-y-2">
+              <h4 className={`font-bold text-amber-800 dark:text-amber-300 ${isSenior ? 'text-base' : 'text-sm'} flex items-center gap-2`}>
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>What to Improve</span>
               </h4>
-              <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
+              <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
                 {evalData.whatToImprove}
               </p>
             </div>
@@ -715,14 +1034,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           if (!hasFlagsOrAction) return null;
 
           return (
-            <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-[var(--aegis-surface-subtle)] border border-[var(--aegis-border)] rounded-2xl p-5 space-y-4">
+              <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2'} gap-4`}>
                 <div>
-                  <h4 className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-2">
+                  <h4 className={`${isSenior ? 'text-sm' : 'text-xs'} font-bold text-emerald-700 dark:text-emerald-400 mb-2`}>
                     Red Flags You Spotted
                   </h4>
                   {caughtFlags.length > 0 ? (
-                    <ul className={`space-y-1.5 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300`}>
+                    <ul className={`space-y-1.5 ${isSenior ? 'text-base' : 'text-xs sm:text-sm'} text-slate-700 dark:text-slate-300`}>
                       {caughtFlags.map((f: string, idx: number) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span className="text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">✓</span>
@@ -731,18 +1050,18 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-500 dark:text-slate-400`}>
                       Focus on calling out specific sender, link, or urgency clues next time.
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-bold text-rose-700 dark:text-rose-400 mb-2">
+                  <h4 className={`${isSenior ? 'text-sm' : 'text-xs'} font-bold text-rose-700 dark:text-rose-400 mb-2`}>
                     Cues to Watch Closer
                   </h4>
                   {missedFlags.length > 0 ? (
-                    <ul className={`space-y-1.5 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300`}>
+                    <ul className={`space-y-1.5 ${isSenior ? 'text-base' : 'text-xs sm:text-sm'} text-slate-700 dark:text-slate-300`}>
                       {missedFlags.map((f: string, idx: number) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span className="text-rose-500 font-bold" aria-hidden="true">•</span>
@@ -751,7 +1070,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-emerald-600 dark:text-emerald-400 font-medium`}>
                       None missed — you caught every key warning sign.
                     </p>
                   )}
@@ -759,11 +1078,11 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
 
               {scenarioData?.correctAction && (
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 mb-1">
+                <div className="pt-3 border-t border-[var(--aegis-border)]">
+                  <p className={`${isSenior ? 'text-sm' : 'text-xs'} font-bold text-slate-900 dark:text-slate-100 mb-1`}>
                     Recommended Defense Action
                   </p>
-                  <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-300 leading-relaxed`}>
+                  <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
                     {scenarioData.correctAction}
                   </p>
                 </div>
@@ -773,9 +1092,9 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         })()}
 
         {/* Next Challenge Countdown + Action Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-[var(--aegis-border)]">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400 tabular-nums">
+            <Clock className="w-4 h-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
             <span>
               {kind === 'daily'
                 ? `Next daily challenge unlocks in ${dailyCountdown.formatted}`
@@ -787,17 +1106,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('modules')}
-              className={`${touchButtonHeight} px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors`}
+              className={`${touchButtonHeight} px-4 py-2 rounded-xl border border-[var(--aegis-border-strong)] text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-colors`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
+              <BookOpen className="w-4 h-4" />
               <span>Practice Modules</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigate('leaderboard')}
-              className={`${touchButtonHeight} px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm`}
+              className={`${touchButtonHeight} px-4 py-2 aegis-btn-primary text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer`}
             >
-              <Trophy className="w-3.5 h-3.5" />
+              <Trophy className="w-4 h-4" />
               <span>View Leaderboard</span>
             </button>
           </div>
@@ -817,59 +1136,50 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         />
       )}
 
-      {/* Header + Segmented View Tabs */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-            <span>{isSenior ? 'Senior Citizen Track' : 'Student Track'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Week {currentWeekId}</span>
-            <span aria-hidden="true">·</span>
-            <span>{challengeRecords.length} unique challenges completed</span>
+      <PageHeader
+        patterned
+        isSenior={isSenior}
+        icon={<Calendar className="w-5 h-5" />}
+        eyebrow={`${isSenior ? 'Senior Citizen Track' : 'Student Track'} · Week ${currentWeekId} · ${challengeRecords.length} completed`}
+        title="Daily & Weekly Challenges"
+        description="Practice live AI scam defense scenarios tailored to your progress with zero repeated situations."
+        actions={
+          <div
+            role="tablist"
+            aria-label="Challenge views"
+            className="inline-flex items-center gap-1 p-1 bg-[var(--aegis-surface-muted)] rounded-xl border border-[var(--aegis-border)] self-start md:self-auto"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'active'}
+              onClick={() => setActiveTab('active')}
+              className={`${touchButtonHeight} px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                activeTab === 'active'
+                  ? 'bg-[var(--aegis-surface)] text-indigo-700 dark:text-indigo-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Flame className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>Active Challenges</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'history'}
+              onClick={() => setActiveTab('history')}
+              className={`${touchButtonHeight} px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
+                activeTab === 'history'
+                  ? 'bg-[var(--aegis-surface)] text-indigo-700 dark:text-indigo-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <History className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>History ({challengeRecords.length})</span>
+            </button>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-            Daily &amp; Weekly Challenges
-          </h1>
-          <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400`}>
-            Practice live AI scam defense scenarios tailored to your progress with zero repeated situations.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Challenge views"
-          className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700 self-start md:self-auto"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'active'}
-            onClick={() => setActiveTab('active')}
-            className={`${touchButtonHeight} px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              activeTab === 'active'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Flame className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>Active Challenges</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'history'}
-            onClick={() => setActiveTab('history')}
-            className={`${touchButtonHeight} px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums ${
-              activeTab === 'history'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <History className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span>History ({challengeRecords.length})</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Firestore Load Error Banner with Retry */}
       {loadError && (
@@ -895,23 +1205,29 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       ) : activeTab === 'active' ? (
         <div className="space-y-6">
           {/* ==========================================
-              1. DAILY CHALLENGE CARD
+              1. DAILY CHALLENGE CARD (Available / Completed Status)
              ========================================== */}
           <section className="aegis-card p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--aegis-border)]">
               <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Flame className="w-6 h-6" />
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                    dailyStatus === 'completed'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {dailyStatus === 'completed' ? <CheckCircle2 className="w-6 h-6" /> : <Flame className="w-6 h-6" />}
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                    <span className="text-amber-600 dark:text-amber-400">Today&apos;s Challenge</span>
+                    <span className="text-amber-700 dark:text-amber-400">Today&apos;s Challenge</span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span
                       className={`inline-flex items-center gap-1 ${
                         dailyStatus === 'completed'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-sky-600 dark:text-sky-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-indigo-700 dark:text-indigo-300'
                       }`}
                     >
                       {dailyStatus === 'completed' ? (
@@ -936,23 +1252,52 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
 
               {/* Daily Live Countdown Timer */}
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 self-start sm:self-center tabular-nums">
-                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[var(--aegis-surface-subtle)] px-3.5 py-2 rounded-xl border border-[var(--aegis-border)] self-start sm:self-center tabular-nums">
+                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>
                   {dailyStatus === 'completed' ? 'Next in' : 'Resets in'} {dailyCountdown.formatted}
                 </span>
               </div>
             </div>
 
-            {/* DAILY STATE: COMPLETED */}
+            {/* DAILY STATE: COMPLETED / PREVIEW / AVAILABLE */}
             {dailyStatus === 'completed' && todayCompletedRecord ? (
               renderResultScreen(todayCompletedRecord, 'daily')
+            ) : dailyPreviewEval ? (
+              renderResultScreen(
+                {
+                  id: `preview-daily-${todayStr}`,
+                  userId: user.uid,
+                  date: todayStr,
+                  weekId: currentWeekId,
+                  type: 'daily',
+                  title: dailyPreviewEval.scenario.title,
+                  scenarioKey: dailyPreviewEval.scenario.scenarioKey,
+                  scenario: dailyPreviewEval.scenario,
+                  evaluation: dailyPreviewEval.evaluation,
+                  userResponses: dailyPreviewEval.userResponses,
+                  status: 'pending',
+                  score: dailyPreviewEval.evaluation.score,
+                  xpAwarded: 0,
+                },
+                'daily',
+                {
+                  isPreview: true,
+                  onRetryPreview: () => handleRetryChallengePreview('daily'),
+                  onEditResponse: () => setDailyPreviewEval(null),
+                }
+              )
             ) : !dailyScenario ? (
               /* DAILY STATE: AVAILABLE (Not generated yet today) */
               <div className="space-y-5">
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl`}>
-                  Test your instincts against a fresh, realistic scam tailored to your studied topics ({studiedModuleTitles.slice(0, 2).join(', ')}). Every scenario is tracked so you never get a repeat.
-                </p>
+                <div className={`rounded-2xl border border-[var(--aegis-border)] bg-[var(--aegis-surface-subtle)] p-5 space-y-3`}>
+                  <p className={`${isSenior ? 'text-base sm:text-lg' : 'text-sm'} text-slate-700 dark:text-slate-200 leading-relaxed max-w-2xl`}>
+                    Test your instincts against a fresh, realistic scam tailored to your studied topics ({studiedModuleTitles.slice(0, 2).join(', ')}). Every scenario is tracked so you never get a repeat.
+                  </p>
+                  <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                    Status: Ready now · Window closes in {dailyCountdown.formatted}
+                  </p>
+                </div>
 
                 {dailyGenError && (
                   <ErrorStateCard
@@ -971,7 +1316,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     type="button"
                     disabled={generatingDaily}
                     onClick={handleGenerateDaily}
-                    className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer`}
+                    className={`${touchButtonHeight} py-3 px-6 aegis-btn-primary disabled:opacity-60 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer`}
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>Start Today&apos;s Challenge</span>
@@ -982,9 +1327,29 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             ) : (
               /* DAILY STATE: AVAILABLE (Interactive Scenario Active) */
               <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                {dailyScenario.isFallback && (
+                  <div
+                    role="status"
+                    className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
+                      {formatAiBusyMessage('scenario', dailyScenario.retryAfterSec)}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={generatingDaily || submittingDaily}
+                      onClick={handleGenerateDaily}
+                      className={`${isSenior ? 'min-h-[48px]' : 'min-h-[38px]'} px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors`}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${generatingDaily ? 'animate-spin' : ''}`} />
+                      <span>{generatingDaily ? 'Retrying...' : 'Retry AI'}</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
                       Channel: {dailyScenario.channel}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -999,28 +1364,26 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowDailyHint((v) => !v)}
-                    className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 inline-flex items-center gap-1.5 cursor-pointer"
+                    className={`${isSenior ? 'min-h-[48px]' : 'min-h-[38px]'} px-3 py-1 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 inline-flex items-center gap-1.5 cursor-pointer`}
                   >
                     {showDailyHint ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     <span>{showDailyHint ? 'Hide Hint' : 'Need a Hint?'}</span>
                   </button>
                 </div>
 
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
-                  {dailyScenario.description}
-                </p>
-
-                <div className="bg-slate-50 dark:bg-slate-800/60 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Intercepted Message / Transcript
-                  </p>
-                  <p className={`${isSenior ? 'text-sm' : 'text-xs'} font-mono text-slate-800 dark:text-slate-100 leading-relaxed`}>
-                    {dailyScenario.messageContent}
-                  </p>
-                </div>
+                {/* Realistic Channel-Specific HTML/CSS Scenario Mockup */}
+                <ScenarioMessageMockup
+                  scamType={dailyScenario.scamType}
+                  channel={dailyScenario.channel}
+                  senderLabel={dailyScenario.senderLabel}
+                  title={dailyScenario.title}
+                  messageContent={dailyScenario.messageContent}
+                  contextNote={dailyScenario.description}
+                  isSenior={isSenior}
+                />
 
                 {showDailyHint && dailyScenario.redFlags?.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-xs text-sky-900 dark:text-sky-200">
+                  <div className={`p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 ${isSenior ? 'text-sm' : 'text-xs'} text-indigo-900 dark:text-indigo-200`}>
                     <strong>Hint:</strong> Look closely at {dailyScenario.redFlags[0].toLowerCase()}.
                   </div>
                 )}
@@ -1040,7 +1403,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     <div className="flex items-center justify-between mb-1.5">
                       <label
                         htmlFor="daily-challenge-answer"
-                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                        className={`block ${isSenior ? 'text-sm' : 'text-xs'} font-semibold text-slate-700 dark:text-slate-300`}
                       >
                         How do you spot the scam and protect yourself?
                       </label>
@@ -1050,7 +1413,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     </div>
                     <textarea
                       id="daily-challenge-answer"
-                      rows={4}
+                      rows={isSenior ? 5 : 4}
                       disabled={submittingDaily}
                       value={dailyAnswer}
                       onChange={(e) => {
@@ -1060,14 +1423,12 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       aria-invalid={Boolean(dailyValidationError)}
                       aria-describedby={dailyValidationError ? 'daily-val-error' : undefined}
                       placeholder="List the red flags you see and your exact safety actions..."
-                      className={`w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} bg-slate-50 dark:bg-slate-800 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-900 dark:text-slate-100 disabled:opacity-60 ${
-                        dailyValidationError
-                          ? 'border-rose-400 dark:border-rose-600'
-                          : 'border-slate-200 dark:border-slate-700'
+                      className={`aegis-input w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} disabled:opacity-60 ${
+                        dailyValidationError ? '!border-rose-500' : ''
                       }`}
                     />
                     {dailyValidationError && (
-                      <p id="daily-val-error" className="text-xs text-rose-600 dark:text-rose-400 mt-1.5">
+                      <p id="daily-val-error" className="text-xs text-rose-600 dark:text-rose-400 mt-1.5 font-medium">
                         {dailyValidationError}
                       </p>
                     )}
@@ -1077,7 +1438,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     <button
                       type="submit"
                       disabled={submittingDaily}
-                      className={`${touchButtonHeight} py-3 px-6 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
+                      className={`${touchButtonHeight} py-3 px-6 aegis-btn-primary disabled:opacity-60 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
                     >
                       {submittingDaily ? (
                         <>
@@ -1098,31 +1459,39 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           </section>
 
           {/* ==========================================
-              2. WEEKEND GRAND CHALLENGE CARD
+              2. WEEKEND GRAND CHALLENGE CARD (Locked / Available / Completed)
              ========================================== */}
           <section className="aegis-card p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--aegis-border)]">
               <div className="flex items-center gap-3.5">
                 <div
                   className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                    weeklyStatus === 'locked'
+                    weeklyStatus === 'completed'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      : weeklyStatus === 'locked'
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                      : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                      : 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
                   }`}
                 >
-                  {weeklyStatus === 'locked' ? <Lock className="w-6 h-6" /> : <Calendar className="w-6 h-6" />}
+                  {weeklyStatus === 'completed' ? (
+                    <CheckCircle2 className="w-6 h-6" />
+                  ) : weeklyStatus === 'locked' ? (
+                    <Lock className="w-6 h-6" />
+                  ) : (
+                    <Calendar className="w-6 h-6" />
+                  )}
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                    <span className="text-indigo-600 dark:text-indigo-400">Weekend Grand Challenge</span>
+                    <span className="text-indigo-700 dark:text-indigo-300">Weekend Grand Challenge</span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
                     <span
                       className={`inline-flex items-center gap-1 ${
                         weeklyStatus === 'completed'
-                          ? 'text-emerald-600 dark:text-emerald-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : weeklyStatus === 'available'
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-teal-700 dark:text-teal-300'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {weeklyStatus === 'completed' ? (
@@ -1143,7 +1512,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       )}
                     </span>
                     <span aria-hidden="true" className="text-slate-400">·</span>
-                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">3 Stages · Up to 500 XP</span>
+                    <span className="text-slate-600 dark:text-slate-400 tabular-nums">3 Stages · Up to 500 XP</span>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                     {weeklyCompletedRecord?.title || weeklyScenario?.title || 'Multi-Step Grand Scam Defense'}
@@ -1152,8 +1521,8 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
 
               {/* Weekly Live Countdown */}
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 self-start sm:self-center tabular-nums">
-                <Clock className="w-4 h-4 text-indigo-500 shrink-0" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-[var(--aegis-surface-subtle)] px-3.5 py-2 rounded-xl border border-[var(--aegis-border)] self-start sm:self-center tabular-nums">
+                <Clock className="w-4 h-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
                 <span>
                   {weeklyStatus === 'completed'
                     ? `Resets in ${weeklyCountdown.mondayResetFormatted}`
@@ -1170,31 +1539,31 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             ) : weeklyStatus === 'locked' ? (
               /* WEEKLY STATE: LOCKED (Monday - Friday) */
               <div className="space-y-5">
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl`}>
+                <p className={`${isSenior ? 'text-base sm:text-lg' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed max-w-2xl`}>
                   Every Saturday and Sunday, Aegis unlocks a 3-stage escalation scenario synthesizing the scam patterns you studied all week for up to 500 bonus XP.
                 </p>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className={`grid grid-cols-1 ${isSenior ? '' : 'md:grid-cols-2'} gap-4`}>
+                  <div className="p-5 rounded-2xl bg-[var(--aegis-surface-subtle)] border border-[var(--aegis-border)] space-y-2">
                     <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                       Countdown to Saturday Unlock
                     </p>
                     <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 font-mono tabular-nums">
                       {weeklyCountdown.formatted}
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
                       Opens automatically Saturday at 12:00 AM local time.
                     </p>
                   </div>
 
-                  <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="p-5 rounded-2xl bg-[var(--aegis-surface-subtle)] border border-[var(--aegis-border)] space-y-2.5">
                     <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                       Topics Queued for Your Scenario
                     </p>
-                    <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                    <ul className={`space-y-1.5 ${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-200`}>
                       {studiedModuleTitles.slice(0, 3).map((title, idx) => (
                         <li key={idx} className="flex items-center gap-2">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                           <span className="truncate">{title}</span>
                         </li>
                       ))}
@@ -1203,26 +1572,56 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
                     Complete more modules before Saturday to expand your weekend challenge pool.
                   </p>
                   <button
                     type="button"
                     onClick={() => onNavigate('modules')}
-                    className={`${touchButtonHeight} px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors`}
+                    className={`${touchButtonHeight} px-5 py-2.5 rounded-xl border border-[var(--aegis-border-strong)] text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors`}
                   >
-                    <BookOpen className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <BookOpen className="w-4 h-4 text-indigo-700 dark:text-indigo-300" />
                     <span>Practice Modules to Prepare</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
+            ) : weeklyPreviewEval ? (
+              renderResultScreen(
+                {
+                  id: `preview-weekly-${currentWeekId}`,
+                  userId: user.uid,
+                  date: todayStr,
+                  weekId: currentWeekId,
+                  type: 'weekly',
+                  title: weeklyPreviewEval.scenario.title,
+                  scenarioKey: weeklyPreviewEval.scenario.scenarioKey,
+                  topicsUsed: weeklyPreviewEval.scenario.topicsCovered,
+                  scenario: weeklyPreviewEval.scenario,
+                  evaluation: weeklyPreviewEval.evaluation,
+                  userResponses: weeklyPreviewEval.userResponses,
+                  status: 'pending',
+                  score: weeklyPreviewEval.evaluation.score,
+                  xpAwarded: 0,
+                },
+                'weekly',
+                {
+                  isPreview: true,
+                  onRetryPreview: () => handleRetryChallengePreview('weekly'),
+                  onEditResponse: () => setWeeklyPreviewEval(null),
+                }
+              )
             ) : !weeklyScenario ? (
               /* WEEKLY STATE: AVAILABLE (Weekend, not yet generated) */
               <div className="space-y-5">
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl`}>
-                  This weekend&apos;s 3-stage challenge is unlocked! Handle an evolving scam across initial lure, pressure escalation, and payout attempt to earn up to 500 bonus XP.
-                </p>
+                <div className="rounded-2xl border border-[var(--aegis-border)] bg-[var(--aegis-surface-subtle)] p-5 space-y-2">
+                  <p className={`${isSenior ? 'text-base sm:text-lg' : 'text-sm'} text-slate-700 dark:text-slate-200 leading-relaxed max-w-2xl`}>
+                    This weekend&apos;s 3-stage challenge is unlocked! Handle an evolving scam across initial lure, pressure escalation, and payout attempt to earn up to 500 bonus XP.
+                  </p>
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                    Status: Weekend challenge active · Ends in {weeklyCountdown.formatted}
+                  </p>
+                </div>
 
                 {weeklyGenError && (
                   <ErrorStateCard
@@ -1238,7 +1637,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   type="button"
                   disabled={generatingWeekly}
                   onClick={handleGenerateWeekly}
-                  className={`${touchButtonHeight} py-3 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors inline-flex items-center gap-2 cursor-pointer`}
+                  className={`${touchButtonHeight} py-3 px-6 aegis-btn-primary disabled:opacity-60 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer`}
                 >
                   {generatingWeekly ? (
                     <>
@@ -1257,12 +1656,35 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             ) : (
               /* WEEKLY STATE: AVAILABLE (Multi-Step Solver) */
               <div className="space-y-6">
-                <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-300 leading-relaxed`}>
+                {weeklyScenario.isFallback && (
+                  <div
+                    role="status"
+                    className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-amber-900 dark:text-amber-100 leading-relaxed`}>
+                      {formatAiBusyMessage('scenario', weeklyScenario.retryAfterSec)}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={generatingWeekly || submittingWeekly}
+                      onClick={handleGenerateWeekly}
+                      className={`${isSenior ? 'min-h-[48px]' : 'min-h-[38px]'} px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors`}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${generatingWeekly ? 'animate-spin' : ''}`} />
+                      <span>{generatingWeekly ? 'Retrying...' : 'Retry AI'}</span>
+                    </button>
+                  </div>
+                )}
+
+                <p className={`${isSenior ? 'text-base sm:text-lg' : 'text-sm'} text-slate-700 dark:text-slate-300 leading-relaxed`}>
                   {weeklyScenario.description}
                 </p>
 
-                {/* Stage Stepper */}
-                <nav aria-label="Weekly challenge stages" className="flex flex-wrap items-center gap-2">
+                {/* Connected Multi-Step Stage Indicator */}
+                <nav
+                  aria-label="Weekly challenge stages"
+                  className={`grid ${isSenior ? 'grid-cols-1 gap-2.5' : 'grid-cols-1 sm:grid-cols-3 gap-3'}`}
+                >
                   {weeklyScenario.steps.map((st, idx) => {
                     const answered = (weeklyAnswers[idx] || '').trim().length >= 15;
                     const active = weeklyStepIndex === idx;
@@ -1270,20 +1692,46 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       <button
                         key={st.stepNumber}
                         type="button"
+                        aria-current={active ? 'step' : undefined}
                         onClick={() => {
                           setWeeklyValidationError('');
                           setWeeklyStepIndex(idx);
                         }}
-                        className={`${touchButtonHeight} px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                        className={`${touchButtonHeight} p-3 rounded-xl text-left border flex items-center gap-3 cursor-pointer transition-colors ${
                           active
-                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                            ? 'bg-indigo-700 border-indigo-700 text-white shadow-xs'
                             : answered
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-[var(--aegis-surface-subtle)] border-[var(--aegis-border)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {answered && !active && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{st.stageLabel}</span>
+                        <span
+                          className={`w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums ${
+                            active
+                              ? 'bg-white text-indigo-800'
+                              : answered
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          {answered && !active ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <span
+                            className={`block text-[11px] font-semibold uppercase tracking-wide ${
+                              active
+                                ? 'text-indigo-100'
+                                : answered
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            Step {idx + 1} of {weeklyScenario.steps.length}
+                          </span>
+                          <span className="block text-xs sm:text-sm font-bold truncate">
+                            {st.stageLabel}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
@@ -1298,9 +1746,9 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
 
                       return (
                         <>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
                                 Stage {weeklyStepIndex + 1} of {weeklyScenario.steps.length}
                               </span>
                               <span aria-hidden="true">·</span>
@@ -1311,24 +1759,25 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setShowWeeklyHint((v) => !v)}
-                              className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 inline-flex items-center gap-1.5 cursor-pointer"
+                              className={`${isSenior ? 'min-h-[48px]' : 'min-h-[38px]'} px-3 py-1 rounded-lg text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 inline-flex items-center gap-1.5 cursor-pointer`}
                             >
                               {showWeeklyHint ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                               <span>{showWeeklyHint ? 'Hide Hint' : 'Stage Hint'}</span>
                             </button>
                           </div>
 
-                          <div className="bg-slate-50 dark:bg-slate-800/60 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
-                            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                              Stage {step.stepNumber} Interaction
-                            </p>
-                            <p className={`${isSenior ? 'text-sm' : 'text-xs'} font-mono text-slate-800 dark:text-slate-100 leading-relaxed`}>
-                              {step.messageContent}
-                            </p>
-                          </div>
+                          {/* Realistic Channel-Specific HTML/CSS Stage Mockup */}
+                          <ScenarioMessageMockup
+                            scamType={weeklyScenario.scamType}
+                            channel={step.channel}
+                            senderLabel={step.senderLabel}
+                            title={`${weeklyScenario.title} — ${step.stageLabel}`}
+                            messageContent={step.messageContent}
+                            isSenior={isSenior}
+                          />
 
                           {showWeeklyHint && (
-                            <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-900 dark:text-indigo-200">
+                            <div className={`p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 ${isSenior ? 'text-sm' : 'text-xs'} text-indigo-900 dark:text-indigo-200`}>
                               <strong>Hint:</strong> {step.hint}
                             </div>
                           )}
@@ -1337,7 +1786,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             <div className="flex items-center justify-between mb-1.5">
                               <label
                                 htmlFor={`weekly-stage-${weeklyStepIndex}`}
-                                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                                className={`block ${isSenior ? 'text-sm' : 'text-xs'} font-semibold text-slate-700 dark:text-slate-300`}
                               >
                                 {step.prompt}
                               </label>
@@ -1347,7 +1796,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             </div>
                             <textarea
                               id={`weekly-stage-${weeklyStepIndex}`}
-                              rows={4}
+                              rows={isSenior ? 5 : 4}
                               disabled={submittingWeekly}
                               value={currentVal}
                               onChange={(e) => {
@@ -1358,14 +1807,12 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                               }}
                               aria-invalid={Boolean(weeklyValidationError)}
                               placeholder="Explain your exact response for this stage..."
-                              className={`w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} bg-slate-50 dark:bg-slate-800 border rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-slate-100 disabled:opacity-60 ${
-                                weeklyValidationError
-                                  ? 'border-rose-400 dark:border-rose-600'
-                                  : 'border-slate-200 dark:border-slate-700'
+                              className={`aegis-input w-full p-4 ${isSenior ? 'text-base' : 'text-sm'} disabled:opacity-60 ${
+                                weeklyValidationError ? '!border-rose-500' : ''
                               }`}
                             />
                             {weeklyValidationError && (
-                              <p className="text-xs text-rose-600 dark:text-rose-400 mt-1.5">
+                              <p className="text-xs text-rose-600 dark:text-rose-400 mt-1.5 font-medium">
                                 {weeklyValidationError}
                               </p>
                             )}
@@ -1389,7 +1836,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                                 setWeeklyValidationError('');
                                 setWeeklyStepIndex((i) => Math.max(0, i - 1));
                               }}
-                              className={`${touchButtonHeight} px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
+                              className={`${touchButtonHeight} px-4 py-2.5 rounded-xl border border-[var(--aegis-border-strong)] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
                             >
                               <ArrowLeft className="w-4 h-4" />
                               <span>Previous Stage</span>
@@ -1399,7 +1846,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                               <button
                                 type="button"
                                 onClick={handleWeeklyNextStep}
-                                className={`${touchButtonHeight} px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer`}
+                                className={`${touchButtonHeight} px-5 py-2.5 aegis-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer`}
                               >
                                 <span>Next Stage</span>
                                 <ArrowRight className="w-4 h-4" />
@@ -1408,7 +1855,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                               <button
                                 type="submit"
                                 disabled={submittingWeekly}
-                                className={`${touchButtonHeight} px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
+                                className={`${touchButtonHeight} px-6 py-2.5 aegis-btn-primary disabled:opacity-60 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed`}
                               >
                                 {submittingWeekly ? (
                                   <>
@@ -1505,7 +1952,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
                             {item.score}/100
                           </p>
-                          <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
+                          <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                             +{item.xpAwarded} XP
                           </p>
                         </div>
@@ -1513,7 +1960,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                           type="button"
                           aria-expanded={isExpanded}
                           onClick={() => setExpandedHistoryId(isExpanded ? null : item.id)}
-                          className={`${touchButtonHeight} px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer`}
+                          className={`${touchButtonHeight} px-3.5 py-2 rounded-xl border border-[var(--aegis-border-strong)] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer`}
                         >
                           <span>{isExpanded ? 'Hide' : 'Review'}</span>
                           {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -1522,11 +1969,17 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                     </div>
 
                     {isExpanded && (
-                      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                      <div className="pt-4 border-t border-[var(--aegis-border)] space-y-4">
                         {item.scenario?.messageContent && (
-                          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-700 dark:text-slate-200">
-                            {item.scenario.messageContent}
-                          </div>
+                          <ScenarioMessageMockup
+                            scamType={item.scenario?.scamType}
+                            channel={item.scenario?.channel}
+                            senderLabel={item.scenario?.senderLabel}
+                            title={item.title}
+                            messageContent={item.scenario.messageContent}
+                            isSenior={isSenior}
+                            compact
+                          />
                         )}
 
                         {item.userResponses && item.userResponses.length > 0 && (
@@ -1537,7 +1990,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             {item.userResponses.map((resp, idx) => (
                               <p
                                 key={idx}
-                                className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-200 dark:border-slate-800"
+                                className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-700 dark:text-slate-300 bg-[var(--aegis-surface-subtle)] p-3.5 rounded-xl border border-[var(--aegis-border)]`}
                               >
                                 {item.userResponses && item.userResponses.length > 1 ? `Stage ${idx + 1}: ` : ''}
                                 {resp}
@@ -1547,9 +2000,11 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                         )}
 
                         {item.evaluation?.feedback && (
-                          <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 space-y-2 text-xs">
+                          <div className={`p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 space-y-2 ${isSenior ? 'text-sm' : 'text-xs'}`}>
                             <p className="font-semibold text-emerald-800 dark:text-emerald-300">
-                              AI Feedback
+                              {item.evaluation?.isFallback || item.evaluation?.feedbackMode === 'basic'
+                                ? 'Basic Feedback'
+                                : 'AI Feedback'}
                             </p>
                             <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
                               {item.evaluation.feedback}

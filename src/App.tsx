@@ -12,8 +12,10 @@ import { useAppNavigation } from './hooks/useAppNavigation';
 import type { ToastMessage } from './types/user';
 
 import { AuthModal } from './components/common/AuthModal';
+import { GuestDashboardView } from './views/GuestDashboardView';
 import { AuthLoadingShell, RouteSkeleton } from './components/common/RouteSkeleton';
 import { ErrorStateCard } from './components/common/StateFeedback';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Navbar } from './components/layout/Navbar';
 import { GlobalToast } from './components/layout/GlobalToast';
 import { UnsavedChangesModal } from './components/layout/UnsavedChangesModal';
@@ -121,46 +123,59 @@ export default function App() {
   };
 
   if (session.authLoading) {
-    return <AuthLoadingShell />;
+    return (
+      <ErrorBoundary>
+        <AuthLoadingShell />
+      </ErrorBoundary>
+    );
   }
 
   if (!session.user) {
     return (
-      <AuthModal
-        darkMode={darkMode}
-        onToggleDarkMode={handleNavbarDarkModeToggle}
-        notice={session.authNotice}
-        onSuccess={(demoUser) => {
-          session.setAuthNotice(null);
-          if (demoUser) {
-            session.setUser(demoUser);
-            session.loadUserSessionData(demoUser);
-          }
-          showAppToast('success', 'Signed in successfully.');
-        }}
-      />
+      <ErrorBoundary>
+        <GuestDashboardView
+          darkMode={darkMode}
+          onToggleDarkMode={handleNavbarDarkModeToggle}
+          fontSize={appearance.fontSize}
+          onToggleFontSize={() => {
+            const nextSize = appearance.fontSize >= 18 ? 16 : 18;
+            setAppearance({ ...appearance, fontSize: nextSize });
+          }}
+          highContrast={appearance.highContrast}
+          onToggleHighContrast={() => {
+            setAppearance({ ...appearance, highContrast: !appearance.highContrast });
+          }}
+          initialAuthOpen={Boolean(session.authNotice || (typeof window !== 'undefined' && window.location.pathname === '/login'))}
+          initialAuthNotice={session.authNotice}
+          onSuccessAuth={(demoUser) => {
+            session.setAuthNotice(null);
+            if (demoUser) {
+              session.setUser(demoUser);
+              session.loadUserSessionData(demoUser);
+            }
+            showAppToast('success', 'Signed in successfully.');
+          }}
+        />
+      </ErrorBoundary>
     );
   }
 
   if (session.needCategorySelection) {
     return (
-      <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6"><RouteSkeleton /></div>}>
-        <CategorySelectionView onSelectCategory={session.handleSelectCategory} onSignOut={handleSignOut} />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6"><RouteSkeleton /></div>}>
+          <CategorySelectionView onSelectCategory={session.handleSelectCategory} onSignOut={handleSignOut} />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
   return (
-    <div
-      className={`min-h-screen transition-colors ${
-        session.userStats.category === 'senior' || appearance.highContrast
-          ? 'bg-slate-50 dark:bg-black text-slate-950 dark:text-white'
-          : 'bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100'
-      }`}
-    >
+    <ErrorBoundary>
+      <div className="min-h-screen bg-[var(--aegis-canvas)] text-[var(--aegis-text)] transition-colors">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-sky-600 focus:text-white focus:text-sm focus:font-semibold focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-indigo-700 focus:text-white focus:text-sm focus:font-semibold focus:shadow-lg"
       >
         Skip to main content
       </a>
@@ -177,7 +192,7 @@ export default function App() {
       />
 
       <div className="lg:pl-64 min-h-[calc(100vh-4rem)]">
-        <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 focus:outline-none">
+        <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-12 focus:outline-none">
           {session.sessionError && (
             <div className="mb-6">
               <ErrorStateCard
@@ -344,6 +359,7 @@ export default function App() {
           navigation.navigateToView(target);
         }}
       />
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

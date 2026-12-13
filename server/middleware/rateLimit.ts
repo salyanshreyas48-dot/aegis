@@ -5,13 +5,24 @@
 
 import rateLimit from 'express-rate-limit';
 import type { AuthenticatedRequest } from './auth.ts';
+import { sendApiError } from '../utils/apiError.ts';
 
 export const apiIpLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  message: { error: 'Too many requests from this IP. Please try again in a minute.' },
+  handler: (req, res, _next, options) => {
+    const resetTime = (req as any).rateLimit?.resetTime as Date | undefined;
+    const retryAfterSec = resetTime
+      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+      : Math.ceil(options.windowMs / 1000);
+    return sendApiError(res, 429, {
+      code: 'RATE_LIMITED',
+      message: `Too many requests right now. Please try again in ${retryAfterSec}s.`,
+      retryAfterSec,
+    });
+  },
 });
 
 export const aiRealUserLimiter = rateLimit({
@@ -22,5 +33,15 @@ export const aiRealUserLimiter = rateLimit({
   skip: (req: AuthenticatedRequest) => !req.user || Boolean(req.user.isDemo),
   keyGenerator: (req: AuthenticatedRequest) => req.user?.uid || 'unknown',
   validate: { keyGeneratorIpFallback: false },
-  message: { error: 'AI rate limit exceeded (10 requests per minute). Please wait a moment and try again.' },
+  handler: (req, res, _next, options) => {
+    const resetTime = (req as any).rateLimit?.resetTime as Date | undefined;
+    const retryAfterSec = resetTime
+      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+      : Math.ceil(options.windowMs / 1000);
+    return sendApiError(res, 429, {
+      code: 'AI_RATE_LIMITED',
+      message: `The AI coach is busy right now. Please try again in ${retryAfterSec}s.`,
+      retryAfterSec,
+    });
+  },
 });

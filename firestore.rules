@@ -22,6 +22,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -34,6 +38,36 @@ service cloud.firestore {
       return val is string && val.size() > 0 && val.size() <= maxLen;
     }
 
+    function serverUtcDayNum() {
+      return request.time.year() * 10000 + request.time.month() * 100 + request.time.day();
+    }
+
+    function twoDigits(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function serverUtcDateStr() {
+      return string(request.time.year()) + '-' + twoDigits(request.time.month()) + '-' + twoDigits(request.time.day());
+    }
+
+    function hasValidNewActivityLog(logId, expectedUserId) {
+      return isValidId(logId)
+        && !exists(/databases/$(database)/documents/activityLog/$(logId))
+        && existsAfter(/databases/$(database)/documents/activityLog/$(logId))
+        && getAfter(/databases/$(database)/documents/activityLog/$(logId)).data.userId == expectedUserId;
+    }
+
+    function isUserFullReset() {
+      return incoming().xp == 0
+        && incoming().streak == 0
+        && (!('longestStreak' in incoming()) || incoming().longestStreak == 0);
+    }
+
+    function isUserDeletedOrResetting() {
+      return !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp == 0;
+    }
+
     function isValidUser(data, userId) {
       return data.keys().hasAll(['uid', 'category', 'xp', 'streak'])
         && data.keys().hasOnly([
@@ -44,16 +78,17 @@ service cloud.firestore {
           'studyReminders', 'isPublic', 'notifications', 'notificationPreferences',
           'pendingDailyChallenge', 'pendingWeeklyChallenge',
           'seenChallengeKeys', 'seenChallengeTitles',
-          'aiInsightsCache', 'createdAt', 'lastActiveDate'
+          'aiInsightsCache', 'lastActivityLogId', 'lastStreakDay',
+          'createdAt', 'lastActiveDate'
         ])
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.category in ['student', 'senior']
-        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
-        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.streak is int && data.streak >= 0 && data.streak <= 10000
         && (!('email' in data) || isValidShortStr(data.email, 254))
         && (!('displayName' in data) || isValidShortStr(data.displayName, 100))
         && (!('avatarUrl' in data) || isValidShortStr(data.avatarUrl, 350000))
-        && (!('longestStreak' in data) || (data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 10000))
+        && (!('longestStreak' in data) || (data.longestStreak is int && data.longestStreak >= 0 && data.longestStreak <= 10000))
         && (!('bio' in data) || isValidShortStr(data.bio, 300))
         && (!('ageGroup' in data) || isValidShortStr(data.ageGroup, 32))
         && (!('language' in data) || isValidShortStr(data.language, 64))
@@ -82,8 +117,78 @@ service cloud.firestore {
           && (data.seenChallengeTitles.size() == 0 || data.seenChallengeTitles[0] is string)
         ))
         && (!('aiInsightsCache' in data) || data.aiInsightsCache == null || data.aiInsightsCache is map)
+        && (!('lastActivityLogId' in data) || data.lastActivityLogId == null || isValidShortStr(data.lastActivityLogId, 128))
+        && (!('lastStreakDay' in data) || (data.lastStreakDay is int && data.lastStreakDay >= 0 && data.lastStreakDay <= 21001231))
         && (!('createdAt' in data) || isValidShortStr(data.createdAt, 64))
         && (!('lastActiveDate' in data) || isValidShortStr(data.lastActiveDate, 64));
+    }
+
+    function isValidUserXpTransition(userId) {
+      return (
+        incoming().xp == existing().xp
+        && (
+          !('lastActivityLogId' in existing())
+            ? (!('lastActivityLogId' in incoming()) || incoming().lastActivityLogId == null || incoming().lastActivityLogId == '')
+            : ('lastActivityLogId' in incoming() && incoming().lastActivityLogId == existing().lastActivityLogId)
+        )
+      ) || (
+        incoming().xp > existing().xp
+        && ('lastActivityLogId' in incoming())
+        && incoming().lastActivityLogId is string
+        && hasValidNewActivityLog(incoming().lastActivityLogId, userId)
+        && incoming().xp == existing().xp + getAfter(/databases/$(database)/documents/activityLog/$(incoming().lastActivityLogId)).data.xp
+      ) || (
+        incoming().xp < existing().xp
+        && isUserFullReset()
+        && (!('lastActivityLogId' in incoming()) || incoming().lastActivityLogId == null || incoming().lastActivityLogId == '')
+      );
+    }
+
+    function isLastStreakDayUnchanged() {
+      return !('lastStreakDay' in existing())
+        ? !('lastStreakDay' in incoming())
+        : ('lastStreakDay' in incoming() && incoming().lastStreakDay == existing().lastStreakDay);
+    }
+
+    function isValidUserStreakTransition() {
+      let prevLongest = ('longestStreak' in existing()) ? existing().longestStreak : 0;
+      let nextLongest = ('longestStreak' in incoming()) ? incoming().longestStreak : 0;
+      let effectivePrevLongest = (prevLongest >= existing().streak) ? prevLongest : existing().streak;
+      let todayNum = serverUtcDayNum();
+      let canBumpToday = (!('lastStreakDay' in existing()) || existing().lastStreakDay < todayNum)
+        && ('lastStreakDay' in incoming())
+        && incoming().lastStreakDay == todayNum;
+
+      return (
+        // Case 1: Full reset flow
+        (
+          isUserFullReset()
+          && (!('lastStreakDay' in incoming()) || incoming().lastStreakDay == 0)
+        ) ||
+        // Case 2: Streak and longestStreak unchanged (or legacy longestStreak synced to streak)
+        (
+          incoming().streak == existing().streak
+          && (nextLongest == prevLongest || nextLongest == effectivePrevLongest)
+          && isLastStreakDayUnchanged()
+        ) ||
+        // Case 3: Streak reset to 0 (missed day) without lowering XP or longestStreak
+        (
+          incoming().streak == 0
+          && incoming().xp == existing().xp
+          && nextLongest == prevLongest
+          && isLastStreakDayUnchanged()
+        ) ||
+        // Case 4: Streak increases by +1 (once per UTC day, paired with XP gain)
+        (
+          incoming().streak == existing().streak + 1
+          && incoming().xp > existing().xp
+          && canBumpToday
+          && (
+            nextLongest == effectivePrevLongest
+            || (nextLongest == effectivePrevLongest + 1 && nextLongest == incoming().streak)
+          )
+        )
+      );
     }
 
     function isValidUserProgress(data) {
@@ -93,7 +198,7 @@ service cloud.firestore {
           'scenarioScore', 'lastScenarioEvaluation', 'completedAt', 'status'
         ])
         && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
-        && isValidNonEmptyStr(data.moduleId, 64)
+        && isValidId(data.moduleId) && data.moduleId.size() <= 64
         && data.status in ['in_progress', 'completed']
         && (!('completedLessons' in data) || (
           data.completedLessons is list
@@ -105,21 +210,76 @@ service cloud.firestore {
         && (!('completedAt' in data) || isValidShortStr(data.completedAt, 64));
     }
 
+    function hasValidPairedScenarioLog(moduleId, score) {
+      let logId = request.auth.uid + '_scenario_' + moduleId;
+      return !exists(/databases/$(database)/documents/activityLog/$(logId))
+        && existsAfter(/databases/$(database)/documents/activityLog/$(logId))
+        && getAfter(/databases/$(database)/documents/activityLog/$(logId)).data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/activityLog/$(logId)).data.type == 'moduleScenario'
+        && getAfter(/databases/$(database)/documents/activityLog/$(logId)).data.moduleId == moduleId
+        && getAfter(/databases/$(database)/documents/activityLog/$(logId)).data.score == score;
+    }
+
     function isValidActivityLog(data) {
       return data.keys().hasAll(['userId', 'type', 'xp', 'timestamp'])
         && data.keys().hasOnly([
-          'userId', 'type', 'moduleId', 'scamType',
-          'title', 'score', 'xp', 'durationSec', 'timestamp'
+          'userId', 'type', 'moduleId', 'lessonId', 'date', 'weekId',
+          'scamType', 'title', 'score', 'xp', 'durationSec', 'timestamp'
         ])
         && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
         && data.type in ['lesson', 'moduleScenario', 'daily', 'weekly']
-        && data.xp is number && data.xp >= 0 && data.xp <= 5000
+        && data.xp is int && data.xp >= 1
         && isValidNonEmptyStr(data.timestamp, 64)
         && (!('moduleId' in data) || isValidShortStr(data.moduleId, 64))
+        && (!('lessonId' in data) || isValidShortStr(data.lessonId, 64))
+        && (!('date' in data) || isValidShortStr(data.date, 32))
+        && (!('weekId' in data) || isValidShortStr(data.weekId, 16))
         && (!('scamType' in data) || isValidShortStr(data.scamType, 64))
         && (!('title' in data) || isValidShortStr(data.title, 200))
         && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
         && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400));
+    }
+
+    function isValidActivityLogByType(data, logId) {
+      return (
+        data.type == 'lesson'
+        && data.xp <= 50
+        && ('lessonId' in data) && isValidId(data.lessonId) && data.lessonId.size() <= 64
+        && ('moduleId' in data) && isValidId(data.moduleId) && data.moduleId.size() <= 64
+        && logId == (request.auth.uid + '_lesson_' + data.lessonId)
+        && existsAfter(/databases/$(database)/documents/userProgress/$(request.auth.uid + '_' + data.moduleId))
+        && data.lessonId in getAfter(/databases/$(database)/documents/userProgress/$(request.auth.uid + '_' + data.moduleId)).data.completedLessons
+      ) || (
+        data.type == 'moduleScenario'
+        && data.xp <= 150
+        && ('moduleId' in data) && isValidId(data.moduleId) && data.moduleId.size() <= 64
+        && ('score' in data)
+        && logId == (request.auth.uid + '_scenario_' + data.moduleId)
+        && existsAfter(/databases/$(database)/documents/userProgress/$(request.auth.uid + '_' + data.moduleId))
+        && getAfter(/databases/$(database)/documents/userProgress/$(request.auth.uid + '_' + data.moduleId)).data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/userProgress/$(request.auth.uid + '_' + data.moduleId)).data.scenarioScore == data.score
+      ) || (
+        data.type == 'daily'
+        && data.xp <= 150
+        && ('date' in data) && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.date == serverUtcDateStr()
+        && ('score' in data)
+        && logId == (request.auth.uid + '_daily_' + data.date)
+        && existsAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.date))
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.date)).data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.date)).data.score == data.score
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.date)).data.xpAwarded == data.xp
+      ) || (
+        data.type == 'weekly'
+        && data.xp <= 500
+        && ('weekId' in data) && data.weekId is string && data.weekId.matches('^[0-9]{4}-W(0[1-9]|[1-4][0-9]|5[0-3])$')
+        && ('score' in data)
+        && logId == (request.auth.uid + '_weekly_' + data.weekId)
+        && existsAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.weekId + '_weekly'))
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.weekId + '_weekly')).data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.weekId + '_weekly')).data.score == data.score
+        && getAfter(/databases/$(database)/documents/challenges/$(request.auth.uid + '_' + data.weekId + '_weekly')).data.xpAwarded == data.xp
+      );
     }
 
     function isValidChallenge(data) {
@@ -149,8 +309,43 @@ service cloud.firestore {
           && (data.userResponses.size() == 0 || data.userResponses[0] is string)
         ))
         && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
-        && (!('xpAwarded' in data) || (data.xpAwarded is number && data.xpAwarded >= 0 && data.xpAwarded <= 2000))
+        && (!('xpAwarded' in data) || (data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 500))
         && (!('completedAt' in data) || isValidShortStr(data.completedAt, 64));
+    }
+
+    function hasValidPairedChallengeCompletion(data, challengeId) {
+      return (
+        data.status == 'pending'
+        && !('score' in data)
+        && !('xpAwarded' in data)
+      ) || (
+        data.status == 'completed'
+        && ('score' in data)
+        && ('xpAwarded' in data)
+        && (
+          (
+            data.type == 'daily'
+            && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && challengeId == (request.auth.uid + '_' + data.date)
+            && !exists(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date))
+            && existsAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date))
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date)).data.type == 'daily'
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date)).data.score == data.score
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_daily_' + data.date)).data.xp == data.xpAwarded
+          ) || (
+            data.type == 'weekly'
+            && ('weekId' in data) && data.weekId.matches('^[0-9]{4}-W(0[1-9]|[1-4][0-9]|5[0-3])$')
+            && challengeId == (request.auth.uid + '_' + data.weekId + '_weekly')
+            && !exists(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId))
+            && existsAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId))
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId)).data.userId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId)).data.type == 'weekly'
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId)).data.score == data.score
+            && getAfter(/databases/$(database)/documents/activityLog/$(request.auth.uid + '_weekly_' + data.weekId)).data.xp == data.xpAwarded
+          )
+        )
+      );
     }
 
     function isValidBadge(data) {
@@ -165,22 +360,104 @@ service cloud.firestore {
 
     function isValidWeeklyStat(data) {
       return data.keys().hasAll(['weekId', 'userId', 'points', 'lessons', 'avgScore', 'streak', 'displayName', 'category'])
-        && data.keys().hasOnly(['weekId', 'userId', 'points', 'lessons', 'avgScore', 'scoreSum', 'scoreCount', 'streak', 'displayName', 'category', 'updatedAt'])
+        && data.keys().hasOnly([
+          'weekId', 'userId', 'points', 'lessons', 'avgScore',
+          'scoreSum', 'scoreCount', 'streak', 'displayName', 'category',
+          'lastActivityLogId', 'updatedAt'
+        ])
         && data.weekId is string && data.weekId.size() == 8 && data.weekId.matches('^[0-9]{4}-W[0-9]{2}$')
         && data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100
         && data.category in ['student', 'senior']
-        && data.points is number && data.points >= 0 && data.points <= 10000000
-        && data.lessons is number && data.lessons >= 0 && data.lessons <= 100000
+        && data.points is int && data.points >= 0 && data.points <= 10000000
+        && data.lessons is int && data.lessons >= 0 && data.lessons <= 100000
         && data.avgScore is number && data.avgScore >= 0 && data.avgScore <= 100
-        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && data.streak is int && data.streak >= 0 && data.streak <= 10000
         && (!('scoreSum' in data) || (data.scoreSum is number && data.scoreSum >= 0 && data.scoreSum <= 10000000))
-        && (!('scoreCount' in data) || (data.scoreCount is number && data.scoreCount >= 0 && data.scoreCount <= 100000))
+        && (!('scoreCount' in data) || (data.scoreCount is int && data.scoreCount >= 0 && data.scoreCount <= 100000))
+        && (!('lastActivityLogId' in data) || data.lastActivityLogId == null || isValidShortStr(data.lastActivityLogId, 128))
         && (!('updatedAt' in data) || isValidShortStr(data.updatedAt, 64));
     }
 
-    function serverUtcDayNum() {
-      return request.time.year() * 10000 + request.time.month() * 100 + request.time.day();
+    function isValidWeeklyStatCreate() {
+      let data = incoming();
+      return (
+        data.points == 0
+        && data.lessons == 0
+        && data.avgScore == 0
+        && (!('scoreSum' in data) || data.scoreSum == 0)
+        && (!('scoreCount' in data) || data.scoreCount == 0)
+      ) || (
+        data.points > 0
+        && ('lastActivityLogId' in data)
+        && data.lastActivityLogId is string
+        && hasValidNewActivityLog(data.lastActivityLogId, request.auth.uid)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastActivityLogId == data.lastActivityLogId
+        && data.points == getAfter(/databases/$(database)/documents/activityLog/$(data.lastActivityLogId)).data.xp
+        && data.lessons == (getAfter(/databases/$(database)/documents/activityLog/$(data.lastActivityLogId)).data.type == 'lesson' ? 1 : 0)
+        && (
+          ('score' in getAfter(/databases/$(database)/documents/activityLog/$(data.lastActivityLogId)).data)
+            ? (
+              ('scoreCount' in data) && data.scoreCount == 1
+              && ('scoreSum' in data) && data.scoreSum == getAfter(/databases/$(database)/documents/activityLog/$(data.lastActivityLogId)).data.score
+              && data.avgScore == data.scoreSum
+            )
+            : (
+              (!('scoreCount' in data) || data.scoreCount == 0)
+              && (!('scoreSum' in data) || data.scoreSum == 0)
+              && data.avgScore == 0
+            )
+        )
+      );
+    }
+
+    function isValidWeeklyStatUpdate() {
+      let prevScoreSum = ('scoreSum' in existing()) ? existing().scoreSum : 0;
+      let prevScoreCount = ('scoreCount' in existing()) ? existing().scoreCount : 0;
+      let nextScoreSum = ('scoreSum' in incoming()) ? incoming().scoreSum : 0;
+      let nextScoreCount = ('scoreCount' in incoming()) ? incoming().scoreCount : 0;
+
+      return (
+        // Case 1: Points unchanged (e.g., displayName or streak sync)
+        incoming().points == existing().points
+        && incoming().lessons == existing().lessons
+        && incoming().avgScore == existing().avgScore
+        && nextScoreSum == prevScoreSum
+        && nextScoreCount == prevScoreCount
+      ) || (
+        // Case 2: Points increased via paired new activityLog in same batch
+        incoming().points > existing().points
+        && ('lastActivityLogId' in incoming())
+        && incoming().lastActivityLogId is string
+        && hasValidNewActivityLog(incoming().lastActivityLogId, request.auth.uid)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastActivityLogId == incoming().lastActivityLogId
+        && incoming().points == existing().points + getAfter(/databases/$(database)/documents/activityLog/$(incoming().lastActivityLogId)).data.xp
+        && incoming().lessons == existing().lessons + (getAfter(/databases/$(database)/documents/activityLog/$(incoming().lastActivityLogId)).data.type == 'lesson' ? 1 : 0)
+        && (
+          ('score' in getAfter(/databases/$(database)/documents/activityLog/$(incoming().lastActivityLogId)).data)
+            ? (
+              nextScoreCount == prevScoreCount + 1
+              && nextScoreSum == prevScoreSum + getAfter(/databases/$(database)/documents/activityLog/$(incoming().lastActivityLogId)).data.score
+              && incoming().avgScore * nextScoreCount >= nextScoreSum - nextScoreCount
+              && incoming().avgScore * nextScoreCount <= nextScoreSum + nextScoreCount
+            )
+            : (
+              nextScoreCount == prevScoreCount
+              && nextScoreSum == prevScoreSum
+              && incoming().avgScore == existing().avgScore
+            )
+        )
+      ) || (
+        // Case 3: Points decreased ONLY through reset flow
+        incoming().points < existing().points
+        && incoming().points == 0
+        && incoming().lessons == 0
+        && incoming().avgScore == 0
+        && nextScoreSum == 0
+        && nextScoreCount == 0
+        && incoming().streak == 0
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp == 0
+      );
     }
 
     function isValidCommunityReport(data) {
@@ -191,7 +468,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'authorId', 'authorName', 'isAnonymous', 'title', 'scamType',
           'description', 'redFlags', 'actionTaken', 'moneyLost',
-          'helpfulCount', 'flagCount', 'dayNum', 'createdAt'
+          'helpfulCount', 'flagCount', 'moderationStatus', 'dayNum', 'createdAt'
         ])
         && data.authorId is string && data.authorId.size() > 0 && data.authorId.size() <= 128
         && isValidNonEmptyStr(data.authorName, 100)
@@ -209,6 +486,7 @@ service cloud.firestore {
         && data.moneyLost in ['yes', 'no', 'almost']
         && data.helpfulCount is int && data.helpfulCount >= 0 && data.helpfulCount <= 1000000
         && data.flagCount is int && data.flagCount >= 0 && data.flagCount <= 100000
+        && (!('moderationStatus' in data) || data.moderationStatus in ['visible', 'approved', 'removed'])
         && data.dayNum is int && data.dayNum >= 20240101 && data.dayNum <= 21001231
         && data.createdAt is timestamp;
     }
@@ -263,6 +541,13 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // 0. Admins (read own admin marker doc only; never writable from client)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow write: if false;
+    }
+
     // 1. Public Curriculum (read-only for everyone, client writes blocked)
     match /modules/{moduleId} {
       allow get: if isValidId(moduleId);
@@ -282,7 +567,12 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidId(userId)
-        && isValidUser(incoming(), userId);
+        && isValidUser(incoming(), userId)
+        && incoming().xp == 0
+        && incoming().streak == 0
+        && (!('longestStreak' in incoming()) || incoming().longestStreak == 0)
+        && (!('lastStreakDay' in incoming()) || incoming().lastStreakDay == 0)
+        && (!('lastActivityLogId' in incoming()) || incoming().lastActivityLogId == null);
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidUser(incoming(), userId)
@@ -296,12 +586,15 @@ service cloud.firestore {
           'isPublic', 'notifications', 'notificationPreferences',
           'pendingDailyChallenge', 'pendingWeeklyChallenge',
           'seenChallengeKeys', 'seenChallengeTitles',
-          'aiInsightsCache', 'lastActiveDate'
-        ]);
+          'aiInsightsCache', 'lastActivityLogId', 'lastStreakDay',
+          'lastActiveDate'
+        ])
+        && isValidUserXpTransition(userId)
+        && isValidUserStreakTransition();
       allow delete: if isOwner(userId) && isValidId(userId);
     }
 
-    // 3. User Module & Lesson Progress (strictly owner-only)
+    // 3. User Module & Lesson Progress (strictly owner-only; scenarioScore locked to paired activityLog)
     match /userProgress/{progressId} {
       allow get: if isSignedIn()
         && isValidId(progressId)
@@ -312,7 +605,15 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isValidId(progressId)
         && isValidUserProgress(incoming())
-        && progressId == (request.auth.uid + '_' + incoming().moduleId);
+        && progressId == (request.auth.uid + '_' + incoming().moduleId)
+        && (
+          (incoming().status == 'in_progress' && !('scenarioScore' in incoming()))
+          || (
+            incoming().status == 'completed'
+            && ('scenarioScore' in incoming())
+            && hasValidPairedScenarioLog(incoming().moduleId, incoming().scenarioScore)
+          )
+        );
       allow update: if isSignedIn()
         && isValidId(progressId)
         && isValidUserProgress(incoming())
@@ -321,13 +622,30 @@ service cloud.firestore {
         && incoming().moduleId == existing().moduleId
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'completedLessons', 'scenarioScore', 'lastScenarioEvaluation', 'completedAt', 'status'
-        ]);
+        ])
+        && (existing().status != 'completed' || incoming().status == 'completed')
+        && (
+          (!('scenarioScore' in incoming()) && !('scenarioScore' in existing()))
+          || (
+            'scenarioScore' in existing()
+            && 'scenarioScore' in incoming()
+            && incoming().scenarioScore == existing().scenarioScore
+          )
+          || (
+            (!('scenarioScore' in existing()) || incoming().scenarioScore != existing().scenarioScore)
+            && existing().status != 'completed'
+            && incoming().status == 'completed'
+            && ('scenarioScore' in incoming())
+            && hasValidPairedScenarioLog(incoming().moduleId, incoming().scenarioScore)
+          )
+        );
       allow delete: if isSignedIn()
         && isValidId(progressId)
-        && existing().userId == request.auth.uid;
+        && existing().userId == request.auth.uid
+        && isUserDeletedOrResetting();
     }
 
-    // 4. Activity Log (strictly owner-only, immutable entries)
+    // 4. Activity Log (strictly owner-only, immutable, deterministic one-time IDs)
     match /activityLog/{logId} {
       allow get: if isSignedIn()
         && isValidId(logId)
@@ -335,14 +653,20 @@ service cloud.firestore {
       allow list: if isSignedIn() && existing().userId == request.auth.uid;
       allow create: if isSignedIn()
         && isValidId(logId)
-        && isValidActivityLog(incoming());
+        && isValidActivityLog(incoming())
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastActivityLogId == logId
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp + incoming().xp
+        && isValidActivityLogByType(incoming(), logId);
       allow update: if false;
       allow delete: if isSignedIn()
         && isValidId(logId)
-        && existing().userId == request.auth.uid;
+        && existing().userId == request.auth.uid
+        && isUserDeletedOrResetting();
     }
 
-    // 5. Daily & Weekly Challenges (strictly owner-only, locked once completed)
+    // 5. Daily & Weekly Challenges (strictly owner-only, locked once completed, score matched to activityLog)
     match /challenges/{challengeId} {
       allow get: if isSignedIn()
         && isValidId(challengeId)
@@ -353,7 +677,8 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isValidId(challengeId)
         && isValidChallenge(incoming())
-        && challengeId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$');
+        && challengeId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+        && hasValidPairedChallengeCompletion(incoming(), challengeId);
       allow update: if isSignedIn()
         && isValidId(challengeId)
         && isValidChallenge(incoming())
@@ -365,10 +690,12 @@ service cloud.firestore {
           'date', 'weekId', 'title', 'scenarioKey', 'topicsUsed',
           'scenario', 'evaluation', 'userResponses',
           'status', 'score', 'xpAwarded', 'completedAt'
-        ]);
+        ])
+        && hasValidPairedChallengeCompletion(incoming(), challengeId);
       allow delete: if isSignedIn()
         && isValidId(challengeId)
-        && existing().userId == request.auth.uid;
+        && existing().userId == request.auth.uid
+        && isUserDeletedOrResetting();
     }
 
     // 6. Badges (strictly owner-only)
@@ -395,14 +722,17 @@ service cloud.firestore {
         && existing().userId == request.auth.uid;
     }
 
-    // 7. Public Leaderboard Stats (only non-PII public leaderboard fields; owner-only writes)
+    // 7. Public Leaderboard Stats (only non-PII public fields; points locked to paired activityLog)
     match /weeklyStats/{statId} {
       allow get: if isSignedIn() && isValidId(statId);
       allow list: if isSignedIn();
       allow create: if isSignedIn()
         && isValidId(statId)
         && isValidWeeklyStat(incoming())
-        && statId == (incoming().weekId + '_' + request.auth.uid);
+        && statId == (incoming().weekId + '_' + request.auth.uid)
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().streak == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.streak
+        && isValidWeeklyStatCreate();
       allow update: if isSignedIn()
         && isValidId(statId)
         && isValidWeeklyStat(incoming())
@@ -412,16 +742,23 @@ service cloud.firestore {
         && statId == (incoming().weekId + '_' + request.auth.uid)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'category', 'points', 'lessons',
-          'avgScore', 'scoreSum', 'scoreCount', 'streak', 'updatedAt'
-        ]);
+          'avgScore', 'scoreSum', 'scoreCount', 'streak',
+          'lastActivityLogId', 'updatedAt'
+        ])
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().streak == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.streak
+        && isValidWeeklyStatUpdate();
       allow delete: if isSignedIn()
         && isValidId(statId)
-        && existing().userId == request.auth.uid;
+        && existing().userId == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
-    // 8. Community Scam Reports (any signed-in user reads; author creates/deletes; atomic vote/flag counter updates only)
+    // 8. Community Scam Reports (signed-in reads; author creates; atomic vote/flag or admin moderation)
     match /communityReports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId);
+      allow get: if isSignedIn()
+        && isValidId(reportId)
+        && ((!('moderationStatus' in existing()) || existing().moderationStatus != 'removed') || isAdmin());
       allow list: if isSignedIn();
       allow create: if isSignedIn()
         && isValidId(reportId)
@@ -429,6 +766,7 @@ service cloud.firestore {
         && incoming().authorId == request.auth.uid
         && incoming().helpfulCount == 0
         && incoming().flagCount == 0
+        && ('moderationStatus' in incoming()) && incoming().moderationStatus == 'visible'
         && incoming().dayNum == serverUtcDayNum()
         && incoming().createdAt == request.time
         && getAfter(/databases/$(database)/documents/communityReportLimits/$(request.auth.uid + '_' + string(incoming().dayNum))).data.updatedAt == request.time
@@ -440,16 +778,18 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().dayNum == existing().dayNum
         && (
-          // Action 1: Helpful vote (+1) paired atomically with vote doc creation
+          // Action 1: Helpful vote (+1) paired atomically with vote doc creation (non-removed reports only)
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
+            (!('moderationStatus' in existing()) || existing().moderationStatus != 'removed')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
             && incoming().helpfulCount == existing().helpfulCount + 1
             && !exists(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
             && existsAfter(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
           ) ||
           // Action 2: Undo helpful vote (-1) paired atomically with vote doc deletion
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
+            (!('moderationStatus' in existing()) || existing().moderationStatus != 'removed')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount'])
             && incoming().helpfulCount == existing().helpfulCount - 1
             && incoming().helpfulCount >= 0
             && exists(/databases/$(database)/documents/communityReportVotes/$(reportId + '_' + request.auth.uid))
@@ -457,16 +797,24 @@ service cloud.firestore {
           ) ||
           // Action 3: Flag report (+1) by non-author paired atomically with flag doc creation
           (
-            existing().authorId != request.auth.uid
+            (!('moderationStatus' in existing()) || existing().moderationStatus != 'removed')
+            && existing().authorId != request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['flagCount'])
             && incoming().flagCount == existing().flagCount + 1
             && !exists(/databases/$(database)/documents/communityReportFlags/$(reportId + '_' + request.auth.uid))
             && existsAfter(/databases/$(database)/documents/communityReportFlags/$(reportId + '_' + request.auth.uid))
+          ) ||
+          // Action 4: Admin moderation status change ('visible' | 'approved' | 'removed')
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus'])
+            && ('moderationStatus' in incoming())
+            && incoming().moderationStatus in ['visible', 'approved', 'removed']
           )
         );
       allow delete: if isSignedIn()
         && isValidId(reportId)
-        && existing().authorId == request.auth.uid;
+        && (existing().authorId == request.auth.uid || isAdmin());
     }
 
     // 9. Community Report Helpful Votes (1 doc per user per report: {reportId}_{uid}, owner-only)
@@ -496,14 +844,17 @@ service cloud.firestore {
         );
     }
 
-    // 10. Community Report Flags (1 doc per user per report: {reportId}_{uid}, non-author create-only)
+    // 10. Community Report Flags (1 doc per user per report: {reportId}_{uid}, non-author create; admin read/delete)
     match /communityReportFlags/{flagId} {
       allow get: if isSignedIn()
         && isValidId(flagId)
-        && (resource == null
-          ? flagId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')
-          : existing().userId == request.auth.uid);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+        && (
+          isAdmin()
+          || (resource == null
+            ? flagId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$')
+            : existing().userId == request.auth.uid)
+        );
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn()
         && isValidId(flagId)
         && isValidCommunityReportFlag(incoming())
@@ -514,7 +865,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.flagCount
           == get(/databases/$(database)/documents/communityReports/$(incoming().reportId)).data.flagCount + 1;
       allow update: if false;
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(flagId);
     }
 
     // 11. Community Report Daily Rate Limits (max 5 reports per user per UTC day)
@@ -546,18 +897,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 12. Public Profiles (any signed-in user reads public profiles; owner-only write with no PII)
+    // 12. Public Profiles (any signed-in user reads public profiles; owner-only write with XP/streak matched to user doc)
     match /publicProfiles/{profileId} {
       allow get: if isSignedIn() && isValidId(profileId);
       allow list: if isSignedIn();
       allow create: if isSignedIn()
         && isValidId(profileId)
         && isValidPublicProfile(incoming(), profileId)
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().xp == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp
+        && incoming().streak == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.streak
         && incoming().updatedAt == request.time;
       allow update: if isSignedIn()
         && isValidId(profileId)
         && isValidPublicProfile(incoming(), profileId)
         && incoming().uid == existing().uid
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().xp == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.xp
+        && incoming().streak == getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.streak
         && incoming().updatedAt == request.time;
       allow delete: if isSignedIn()
         && isValidId(profileId)

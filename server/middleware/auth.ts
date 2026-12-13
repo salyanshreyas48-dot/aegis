@@ -5,7 +5,8 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { getAuth } from 'firebase-admin/auth';
-import { adminApp, isDemoBypassAllowed } from '../config/env.ts';
+import { adminApp } from '../config/env.ts';
+import { sendApiError } from '../utils/apiError.ts';
 
 // Auth Middleware: verify Firebase ID token and extract uid
 export interface AuthenticatedRequest extends Request {
@@ -15,7 +16,11 @@ export interface AuthenticatedRequest extends Request {
 export async function verifyAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized: No token provided' });
+    return sendApiError(res, 401, {
+      code: 'UNAUTHORIZED',
+      message: 'Your session has expired. Please sign in again.',
+      retryAfterSec: null,
+    });
   }
   const token = authHeader.split('Bearer ')[1];
   if (token && token.startsWith('demo-token')) {
@@ -26,8 +31,12 @@ export async function verifyAuth(req: AuthenticatedRequest, res: Response, next:
     const decodedToken = await getAuth(adminApp).verifyIdToken(token);
     req.user = { uid: decodedToken.uid, email: decodedToken.email, isDemo: false };
     next();
-  } catch (error) {
-    console.error('Token verification failed:', error);
-    return res.status(401).json({ error: 'Unauthorized: Invalid token' });
+  } catch (error: any) {
+    console.warn('Token verification failed:', error?.code || 'INVALID_TOKEN');
+    return sendApiError(res, 401, {
+      code: 'UNAUTHORIZED',
+      message: 'Your session could not be verified. Please sign in again.',
+      retryAfterSec: null,
+    });
   }
 }

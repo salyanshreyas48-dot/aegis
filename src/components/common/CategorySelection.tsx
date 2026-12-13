@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { GraduationCap, Users, Shield, ArrowRight, Loader2, LogOut } from 'lucide-react';
+import { GraduationCap, Users, ShieldCheck, ArrowRight, Loader2, LogOut, Check } from 'lucide-react';
 import { ErrorStateCard } from './StateFeedback';
 
 interface CategorySelectionProps {
@@ -29,26 +29,23 @@ export const CategorySelection: React.FC<CategorySelectionProps> = ({ onSelectCa
   };
 
   return (
-    <main className="relative min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 overflow-y-auto selection:bg-sky-500 selection:text-white">
-      {/* Full-screen Background Image with Dark Gradient Overlay */}
+    <main className="relative min-h-[100dvh] w-full flex items-center justify-center p-4 sm:p-6 overflow-y-auto selection:bg-indigo-700 selection:text-white bg-[var(--aegis-canvas)]">
+      {/* Bright Luminous CSS/SVG Atmospheric Backdrop */}
       <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden="true">
-        <img
-          src="/images/dashboard_banner.svg"
-          alt=""
-          className="w-full h-full object-cover object-center filter blur-[1px] scale-105"
-        />
-        <div className="absolute inset-0 bg-slate-950/80 dark:bg-slate-950/90 bg-gradient-to-br from-slate-950/90 via-slate-950/80 to-sky-950/85" />
+        <div className="absolute -top-32 left-1/4 w-96 h-96 rounded-full bg-indigo-500/10 dark:bg-indigo-500/15 blur-3xl" />
+        <div className="absolute -bottom-32 right-1/4 w-96 h-96 rounded-full bg-teal-500/10 dark:bg-teal-500/15 blur-3xl" />
+        <div className="absolute inset-0 aegis-pattern-grid opacity-75" />
       </div>
 
-      <div className="relative z-10 aegis-card aegis-scale-in w-full max-w-2xl shadow-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-white/20 dark:border-slate-800/80 p-6 sm:p-10 my-auto">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 mb-4">
-            <Shield className="w-9 h-9" />
+      <div className="relative z-10 aegis-card aegis-scale-in w-full max-w-2xl p-6 sm:p-10 my-auto shadow-[var(--aegis-shadow-popover)]">
+        <div className="text-center mb-7">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-700 to-teal-600 text-white shadow-sm mb-4">
+            <ShieldCheck className="w-7 h-7" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
             Choose Your Learning Profile
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-md mx-auto leading-relaxed">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto leading-relaxed">
             Aegis tailors explanations, examples, and accessibility settings to match your daily experience. This choice is set once for your account.
           </p>
         </div>
@@ -62,83 +59,119 @@ export const CategorySelection: React.FC<CategorySelectionProps> = ({ onSelectCa
         <div
           role="radiogroup"
           aria-label="Learning profile track"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 mb-8"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 mb-7"
         >
+          {/* Student Track Card */}
           <button
             type="button"
             role="radio"
             aria-checked={selected === 'student'}
             disabled={submitting}
             onClick={() => setSelected('student')}
-            className={`text-left cursor-pointer rounded-2xl border-2 p-5 transition-colors flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-60 ${
+            className={`text-left cursor-pointer rounded-2xl border-2 p-5 transition-all flex flex-col justify-between disabled:opacity-60 ${
               selected === 'student'
-                ? 'border-sky-600 bg-sky-50/70 dark:bg-sky-950/30 shadow-sm ring-2 ring-sky-500/20'
-                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-900'
+                ? 'border-indigo-700 dark:border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/35 shadow-sm ring-2 ring-indigo-600/20'
+                : 'border-[var(--aegis-border)] hover:border-indigo-300 dark:hover:border-indigo-700 bg-[var(--aegis-surface)]'
             }`}
           >
             <div>
-              <div className="relative w-full h-28 rounded-xl overflow-hidden mb-4 border border-sky-200/60 dark:border-sky-900/60 shadow-xs">
-                <img
-                  src="/images/student_card.svg"
-                  alt="Student digital learner profile illustration"
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 to-transparent flex items-end p-2.5">
-                  <span className="text-[11px] font-bold text-sky-200 uppercase tracking-wider">Student Track</span>
+              {/* Pure CSS/SVG Motif Header */}
+              <div className="relative w-full h-24 rounded-xl overflow-hidden mb-4 bg-gradient-to-br from-indigo-800 via-indigo-700 to-teal-700 p-4 flex items-end justify-between text-white">
+                <svg
+                  viewBox="0 0 200 100"
+                  className="absolute inset-0 w-full h-full opacity-20 pointer-events-none"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="160" cy="25" r="46" stroke="white" strokeWidth="1.5" fill="none" />
+                  <circle cx="160" cy="25" r="28" stroke="white" strokeWidth="1.5" strokeDasharray="4 4" fill="none" />
+                  <path d="M0 80 Q 60 45 120 75 T 200 55" stroke="white" strokeWidth="1.5" fill="none" />
+                </svg>
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-white/15 backdrop-blur-xs flex items-center justify-center">
+                    <GraduationCap className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-100">
+                    Student Track
+                  </span>
                 </div>
+                {selected === 'student' && (
+                  <div className="relative z-10 w-6 h-6 rounded-full bg-white text-indigo-800 flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5" />
+                  </div>
+                )}
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">Student Mode</h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Gamified interface, fast-paced lessons, crypto &amp; social media scam focus, streak tracking, and weekly leaderboards.
+
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-1.5">Student Mode</h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Fast-paced lessons, crypto &amp; social media scam scenarios, streak tracking, and weekly leaderboards.
               </p>
             </div>
-            <div className="mt-6 flex items-center text-xs font-semibold text-sky-600 dark:text-sky-400">
-              <span>{selected === 'student' ? 'Selected' : 'Select Student'}</span>
+            <div className="mt-5 pt-3 border-t border-[var(--aegis-border)] flex items-center justify-between text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+              <span>{selected === 'student' ? 'Selected track' : 'Choose Student'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
           </button>
 
+          {/* Senior Citizen Track Card */}
           <button
             type="button"
             role="radio"
             aria-checked={selected === 'senior'}
             disabled={submitting}
             onClick={() => setSelected('senior')}
-            className={`text-left cursor-pointer rounded-2xl border-2 p-5 transition-colors flex flex-col justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-60 ${
+            className={`text-left cursor-pointer rounded-2xl border-2 p-5 transition-all flex flex-col justify-between disabled:opacity-60 ${
               selected === 'senior'
-                ? 'border-sky-600 bg-sky-50/70 dark:bg-sky-950/30 shadow-sm ring-2 ring-sky-500/20'
-                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-900'
+                ? 'border-teal-600 dark:border-teal-400 bg-teal-50/70 dark:bg-teal-950/35 shadow-sm ring-2 ring-teal-500/20'
+                : 'border-[var(--aegis-border)] hover:border-teal-300 dark:hover:border-teal-700 bg-[var(--aegis-surface)]'
             }`}
           >
             <div>
-              <div className="relative w-full h-28 rounded-xl overflow-hidden mb-4 border border-emerald-200/60 dark:border-emerald-900/60 shadow-xs">
-                <img
-                  src="/images/senior_card.svg"
-                  alt="Senior citizen digital security profile illustration"
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 to-transparent flex items-end p-2.5">
-                  <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider">Senior Track</span>
+              {/* Pure CSS/SVG Motif Header */}
+              <div className="relative w-full h-24 rounded-xl overflow-hidden mb-4 bg-gradient-to-br from-teal-700 via-teal-800 to-indigo-900 p-4 flex items-end justify-between text-white">
+                <svg
+                  viewBox="0 0 200 100"
+                  className="absolute inset-0 w-full h-full opacity-20 pointer-events-none"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="165" cy="70" r="44" stroke="white" strokeWidth="1.5" fill="none" />
+                  <circle cx="165" cy="70" r="24" stroke="white" strokeWidth="1.5" fill="none" />
+                  <path d="M0 30 Q 70 60 130 25 T 200 40" stroke="white" strokeWidth="1.5" fill="none" />
+                </svg>
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-white/15 backdrop-blur-xs flex items-center justify-center">
+                    <Users className="w-5 h-5 text-white" />
+                  </div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-teal-100">
+                    Senior Track
+                  </span>
                 </div>
+                {selected === 'senior' && (
+                  <div className="relative z-10 w-6 h-6 rounded-full bg-white text-teal-800 flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5" />
+                  </div>
+                )}
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">Senior Citizen Mode</h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Larger fonts, high contrast, gentle pace, bank/UPI fraud focus, simplified navigation, and clear step-by-step guidance.
+
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-1.5">Senior Citizen Mode</h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Larger typography, high-legibility contrast, bank &amp; UPI fraud defense, and calm step-by-step guidance.
               </p>
             </div>
-            <div className="mt-6 flex items-center text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              <span>{selected === 'senior' ? 'Selected' : 'Select Senior Mode'}</span>
+            <div className="mt-5 pt-3 border-t border-[var(--aegis-border)] flex items-center justify-between text-xs font-semibold text-teal-700 dark:text-teal-300">
+              <span>{selected === 'senior' ? 'Selected track' : 'Choose Senior Mode'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
           </button>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <button
             type="button"
             onClick={handleConfirm}
             disabled={submitting}
-            className="w-full min-h-[48px] py-3.5 px-6 bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full min-h-[48px] py-3.5 px-6 bg-indigo-700 hover:bg-indigo-800 text-white font-semibold text-sm rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {submitting ? (
               <>
@@ -158,7 +191,7 @@ export const CategorySelection: React.FC<CategorySelectionProps> = ({ onSelectCa
               type="button"
               disabled={submitting}
               onClick={() => onSignOut()}
-              className="w-full min-h-[44px] py-2.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              className="w-full min-h-[44px] py-2 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Use a different account</span>

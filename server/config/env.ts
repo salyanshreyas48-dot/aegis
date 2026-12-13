@@ -40,6 +40,7 @@ export const adminApp = getApps().length
 export const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || '',
   httpOptions: {
+    timeout: 20_000,
     headers: {
       'User-Agent': 'aistudio-build',
     },

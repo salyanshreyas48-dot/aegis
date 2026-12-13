@@ -15,6 +15,7 @@ import {
   query,
   serverTimestamp,
   startAfter,
+  updateDoc,
   where,
   writeBatch,
   type QueryDocumentSnapshot,
@@ -30,9 +31,11 @@ import {
   OPTIONAL_FIELD_MAX_LENGTH,
   SCAM_TYPE_OPTIONS,
   TITLE_MAX_LENGTH,
+  type CommunityFlagDetail,
   type CommunityReport,
   type CommunitySortOption,
   type CreateCommunityReportInput,
+  type ModerationStatus,
   type ScamTypeValue,
 } from '../types/community';
 import {
@@ -63,6 +66,10 @@ function toIsoTimestamp(value: unknown): string {
 
 function mapDocToReport(snap: QueryDocumentSnapshot<DocumentData>): CommunityReport {
   const data = snap.data();
+  const moderationStatus: ModerationStatus =
+    data.moderationStatus === 'approved' || data.moderationStatus === 'removed'
+      ? data.moderationStatus
+      : 'visible';
   return {
     id: snap.id,
     authorId: String(data.authorId || ''),
@@ -76,9 +83,16 @@ function mapDocToReport(snap: QueryDocumentSnapshot<DocumentData>): CommunityRep
     moneyLost: data.moneyLost === 'yes' || data.moneyLost === 'almost' ? data.moneyLost : 'no',
     helpfulCount: typeof data.helpfulCount === 'number' ? data.helpfulCount : 0,
     flagCount: typeof data.flagCount === 'number' ? data.flagCount : 0,
+    moderationStatus,
     dayNum: typeof data.dayNum === 'number' ? data.dayNum : getUtcDayNum(),
     createdAt: toIsoTimestamp(data.createdAt),
   };
+}
+
+export function isReportVisibleInFeed(report: CommunityReport): boolean {
+  if (report.moderationStatus === 'removed') return false;
+  if (report.moderationStatus === 'approved') return true;
+  return (report.flagCount || 0) < HIDDEN_FLAG_THRESHOLD;
 }
 
 export interface CommunityFeedPageResult {
@@ -105,7 +119,7 @@ export async function fetchCommunityFeedPage(params: {
   if (!isRealFirebaseUser(uid)) {
     const store = readDemoCommunityStore();
     const visible = (store.reports as CommunityReport[])
-      .filter((r) => (r.flagCount || 0) < HIDDEN_FLAG_THRESHOLD)
+      .filter((r) => isReportVisibleInFeed(r))
       .filter((r) => scamType === 'all' || r.scamType === scamType)
       .sort((a, b) => {
         if (sortBy === 'helpful') {
@@ -146,7 +160,7 @@ export async function fetchCommunityFeedPage(params: {
         const docSnap = snap.docs[i];
         activeCursor = docSnap;
         const mapped = mapDocToReport(docSnap);
-        if (mapped.flagCount >= HIDDEN_FLAG_THRESHOLD) continue;
+        if (!isReportVisibleInFeed(mapped)) continue;
         if (scamType !== 'all' && mapped.scamType !== scamType) continue;
 
         collected.push(mapped);
@@ -154,7 +168,7 @@ export async function fetchCommunityFeedPage(params: {
           const remainingInSnap = snap.docs.slice(i + 1).some((d) => {
             const candidate = mapDocToReport(d);
             return (
-              candidate.flagCount < HIDDEN_FLAG_THRESHOLD &&
+              isReportVisibleInFeed(candidate) &&
               (scamType === 'all' || candidate.scamType === scamType)
             );
           });
@@ -286,6 +300,7 @@ export async function createCommunityReport(params: {
       moneyLost: input.moneyLost,
       helpfulCount: 0,
       flagCount: 0,
+      moderationStatus: 'visible',
       dayNum,
       createdAt: new Date().toISOString(),
     };
@@ -327,6 +342,7 @@ export async function createCommunityReport(params: {
     moneyLost: input.moneyLost,
     helpfulCount: 0,
     flagCount: 0,
+    moderationStatus: 'visible',
     dayNum,
     createdAt: serverTimestamp(),
   };
@@ -369,6 +385,7 @@ export async function createCommunityReport(params: {
     moneyLost: input.moneyLost,
     helpfulCount: 0,
     flagCount: 0,
+    moderationStatus: 'visible',
     dayNum,
     createdAt: new Date().toISOString(),
   };
@@ -476,8 +493,9 @@ export async function flagCommunityReport(params: {
 export async function deleteCommunityReport(params: {
   uid: string;
   reportId: string;
+  isAdmin?: boolean;
 }): Promise<void> {
-  const { uid, reportId } = params;
+  const { uid, reportId, isAdmin = false } = params;
 
   if (!isRealFirebaseUser(uid)) {
     const store = readDemoCommunityStore();
@@ -491,8 +509,113 @@ export async function deleteCommunityReport(params: {
   }
 
   try {
+    if (isAdmin) {
+      const flagsSnap = await getDocs(
+        query(collection(db, 'communityReportFlags'), where('reportId', '==', reportId), limit(100))
+      );
+      if (!flagsSnap.empty) {
+        const batch = writeBatch(db);
+        flagsSnap.docs.forEach((flagDoc) => batch.delete(flagDoc.ref));
+        batch.delete(doc(db, 'communityReports', reportId));
+        await batch.commit();
+        return;
+      }
+    }
     await deleteDoc(doc(db, 'communityReports', reportId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `communityReports/${reportId}`);
+  }
+}
+
+export async function checkUserIsAdmin(uid: string): Promise<boolean> {
+  if (!uid || !isRealFirebaseUser(uid)) return false;
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export interface FlaggedReportModerationItem {
+  report: CommunityReport;
+  flags: CommunityFlagDetail[];
+}
+
+export async function fetchFlaggedReportsForModeration(
+  uid: string
+): Promise<FlaggedReportModerationItem[]> {
+  if (!uid || !isRealFirebaseUser(uid)) return [];
+  const isAdmin = await checkUserIsAdmin(uid);
+  if (!isAdmin) return [];
+
+  try {
+    const reportsSnap = await getDocs(
+      query(
+        collection(db, 'communityReports'),
+        where('flagCount', '>=', HIDDEN_FLAG_THRESHOLD),
+        orderBy('flagCount', 'desc'),
+        limit(50)
+      )
+    );
+
+    const items = await Promise.all(
+      reportsSnap.docs.map(async (reportDoc) => {
+        const report = mapDocToReport(reportDoc);
+        const flagsSnap = await getDocs(
+          query(
+            collection(db, 'communityReportFlags'),
+            where('reportId', '==', report.id),
+            limit(50)
+          )
+        );
+        const flags: CommunityFlagDetail[] = flagsSnap.docs
+          .map((flagDoc) => {
+            const d = flagDoc.data();
+            return {
+              id: flagDoc.id,
+              reportId: String(d.reportId || report.id),
+              userId: String(d.userId || ''),
+              reason: String(d.reason || ''),
+              createdAt: toIsoTimestamp(d.createdAt),
+            };
+          })
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+        return { report, flags };
+      })
+    );
+
+    const statusOrder: Record<ModerationStatus, number> = {
+      visible: 0,
+      approved: 1,
+      removed: 2,
+    };
+
+    return items.sort((a, b) => {
+      const statusA = statusOrder[a.report.moderationStatus || 'visible'];
+      const statusB = statusOrder[b.report.moderationStatus || 'visible'];
+      if (statusA !== statusB) return statusA - statusB;
+      return b.report.flagCount - a.report.flagCount;
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'communityReports/communityReportFlags');
+  }
+}
+
+export async function moderateCommunityReport(params: {
+  uid: string;
+  reportId: string;
+  status: 'approved' | 'removed';
+}): Promise<void> {
+  const { uid, reportId, status } = params;
+  if (!uid || !isRealFirebaseUser(uid)) return;
+
+  try {
+    await updateDoc(doc(db, 'communityReports', reportId), {
+      moderationStatus: status,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communityReports/${reportId}`);
   }
 }

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   onAuthStateChanged,
   signOut,
@@ -13,7 +13,7 @@ import {
   EmailAuthProvider,
   updateProfile,
 } from 'firebase/auth';
-import { auth, googleProvider, authPersistenceReady } from '../config/firebase';
+import { auth, googleProvider, authPersistenceReady, isFirestoreOfflineError } from '../config/firebase';
 import { getWeekId } from '../utils/week';
 import { isRealFirebaseUser, readDemoSandbox } from '../utils/demoStore';
 import {
@@ -31,18 +31,25 @@ import {
   fetchModulesCatalog,
   generateDailyChallengeApi,
   generateWeeklyChallengeApi,
+  getFriendlyErrorMessage,
 } from '../services/apiClient';
+import type { WriteBatch } from 'firebase/firestore';
 import {
+  commitActivityRewardBatch,
   deleteUserAccountRecords,
   fetchUserProfileAndProgress,
-  persistActivityRecord,
-  persistChallengeRecord,
-  persistProgressRecord,
+  hasActivityLogEntry,
   persistUserDocument,
   resetUserProgressData,
   syncWeeklyStatsRecord,
 } from '../services/firestoreService';
+import { getUtcDayNum } from '../services/communityService';
 import { syncPublicProfile } from '../services/publicProfileService';
+
+function getPreviousUtcDayNum(now: Date = new Date()): number {
+  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+  return getUtcDayNum(prev);
+}
 
 export function useAuthSession(params: {
   appearance: AppearanceSettings;
@@ -74,6 +81,7 @@ export function useAuthSession(params: {
   const [todayChallenge, setTodayChallenge] = useState<any>(null);
   const [resettingProgress, setResettingProgress] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const rewardLocksRef = useRef<Set<string>>(new Set());
 
   const buildProfileFromDoc = useCallback((activeUser: any, data: any): UserProfileData => {
     const category = (data?.category === 'senior' ? 'senior' : 'student') as 'student' | 'senior';
@@ -132,6 +140,8 @@ export function useAuthSession(params: {
           : 'adaptive',
       studyReminders: typeof data?.studyReminders === 'boolean' ? data.studyReminders : true,
       isPublic: typeof data?.isPublic === 'boolean' ? data.isPublic : false,
+      lastActivityLogId: typeof data?.lastActivityLogId === 'string' ? data.lastActivityLogId : null,
+      lastStreakDay: typeof data?.lastStreakDay === 'number' ? data.lastStreakDay : undefined,
       notifications: {
         dailyChallenge: dailyNotif,
         weeklyChallenge: data?.notifications?.weeklyChallenge ?? true,
@@ -150,11 +160,44 @@ export function useAuthSession(params: {
       setSessionError(null);
       setModulesLoading(true);
       setModulesError(null);
+
+      // Load read-only modules & lessons catalog independently so transient Firestore blips don't block curriculum
+      const modulesPromise = fetchModulesCatalog(activeUser)
+        .then((modData) => {
+          setModules(modData);
+          return null;
+        })
+        .catch((modErr: unknown) => {
+          const modMsg = getFriendlyErrorMessage(modErr, 'Unable to load learning modules right now. Please retry.');
+          setModulesError(modMsg);
+          return modMsg;
+        });
+
       try {
         if (isRealFirebaseUser(activeUser.uid)) {
           const { profileData, progressList } = await fetchUserProfileAndProgress(activeUser.uid);
           if (profileData) {
-            const profile = buildProfileFromDoc(activeUser, profileData);
+            let profile = buildProfileFromDoc(activeUser, profileData);
+            const yesterdayNum = getPreviousUtcDayNum();
+            if (
+              profile.streak > 0 &&
+              typeof profile.lastStreakDay === 'number' &&
+              profile.lastStreakDay > 0 &&
+              profile.lastStreakDay < yesterdayNum
+            ) {
+              profile = { ...profile, streak: 0 };
+              try {
+                await persistUserDocument(activeUser.uid, { streak: 0 });
+                await syncWeeklyStatsRecord({
+                  uid: activeUser.uid,
+                  displayName: profile.displayName,
+                  category: profile.category,
+                  streak: 0,
+                });
+              } catch {
+                // ignore background streak reset errors
+              }
+            }
             setUserProfile(profile);
             setUserStats({
               xp: profile.xp,
@@ -197,21 +240,44 @@ export function useAuthSession(params: {
           }
           setUserProgress(sandbox.progress || []);
         }
-
-        // Fetch read-only modules & lessons catalog from protected API
-        const modData = await fetchModulesCatalog(activeUser);
-        setModules(modData);
       } catch (e: any) {
-        console.error('Error loading user data:', e);
-        const msg = e?.message || 'Could not load your account data.';
-        setSessionError(msg);
-        setModulesError(msg);
+        if (isFirestoreOfflineError(e)) {
+          console.warn('Firestore offline during session load; serving fallback profile.');
+          const fallbackProfile = buildProfileFromDoc(activeUser, {
+            displayName: activeUser.displayName || 'Cyber Defender',
+            category: 'student',
+            xp: 0,
+            streak: 0,
+          });
+          setUserProfile(fallbackProfile);
+          setUserStats({
+            xp: 0,
+            streak: 0,
+            longestStreak: 0,
+            category: 'student',
+          });
+          setNeedCategorySelection(false);
+        } else {
+          console.error('Error loading user data:', e);
+          const msg = getFriendlyErrorMessage(e, 'Could not load your account data. Please try again.');
+          setSessionError(msg);
+        }
       } finally {
+        await modulesPromise;
         setModulesLoading(false);
       }
     },
     [buildProfileFromDoc, setAppearance]
   );
+
+  useEffect(() => {
+    if (!sessionError || !user) return;
+    const handleOnline = () => {
+      void loadUserSessionData(user);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [sessionError, user, loadUserSessionData]);
 
   const handleRetrySessionLoad = async () => {
     if (!user) return;
@@ -271,6 +337,8 @@ export function useAuthSession(params: {
     streakOverride?: number;
     displayNameOverride?: string;
     categoryOverride?: 'student' | 'senior';
+    lastActivityLogId?: string;
+    batch?: WriteBatch;
   }) => {
     if (!user) return;
     const displayName =
@@ -288,7 +356,32 @@ export function useAuthSession(params: {
       xpDelta: opts.xpDelta,
       lessonsDelta: opts.lessonsDelta,
       score: opts.score,
+      lastActivityLogId: opts.lastActivityLogId,
+      batch: opts.batch,
     });
+  };
+
+  const computeNextStreakState = () => {
+    const todayNum = getUtcDayNum();
+    const prevStreak = userStats.streak || 0;
+    const prevLongest = userStats.longestStreak ?? 0;
+    const lastDay = userProfile?.lastStreakDay;
+
+    if (typeof lastDay === 'number' && lastDay === todayNum && prevStreak > 0) {
+      return {
+        newStreak: prevStreak,
+        newLongestStreak: Math.max(prevLongest, prevStreak),
+        lastStreakDay: todayNum,
+      };
+    }
+
+    const newStreak = prevStreak + 1;
+    const newLongestStreak = newStreak > prevLongest ? prevLongest + 1 : prevLongest;
+    return {
+      newStreak,
+      newLongestStreak,
+      lastStreakDay: todayNum,
+    };
   };
 
   const handleSelectCategory = async (category: 'student' | 'senior') => {
@@ -304,6 +397,8 @@ export function useAuthSession(params: {
       xp: 0,
       streak: 0,
       longestStreak: 0,
+      lastStreakDay: 0,
+      lastActivityLogId: null,
       bio: 'Dedicated to staying secure against online scams.',
       ageGroup: category === 'senior' ? '65+' : '18-24',
       language: 'English',
@@ -360,11 +455,24 @@ export function useAuthSession(params: {
     const progressId = `${user.uid}_${moduleId}`;
     const existing = userProgress.find((p) => p.moduleId === moduleId);
     const completedLessons = [...(existing?.completedLessons || [])];
-    const isNewLesson = !completedLessons.includes(lessonId);
-    if (isNewLesson) {
-      completedLessons.push(lessonId);
+    const logId = `${user.uid}_lesson_${lessonId}`;
+
+    let isNewLesson = !completedLessons.includes(lessonId) && !rewardLocksRef.current.has(logId);
+    if (isNewLesson && isRealFirebaseUser(user.uid)) {
+      const alreadyLogged = await hasActivityLogEntry(logId);
+      if (alreadyLogged) {
+        isNewLesson = false;
+      }
     }
 
+    if (!isNewLesson) {
+      return { xpEarned: 0, isNewLesson: false };
+    }
+
+    rewardLocksRef.current.add(logId);
+    try {
+
+    completedLessons.push(lessonId);
     const payload = {
       ...(existing || {}),
       userId: user.uid,
@@ -374,58 +482,90 @@ export function useAuthSession(params: {
       completedAt: existing?.completedAt || new Date().toISOString(),
     };
 
-    await persistProgressRecord(user.uid, progressId, payload);
+    const xpEarned = 50;
+    const newXp = userStats.xp + xpEarned;
+    const { newStreak, newLongestStreak, lastStreakDay } = computeNextStreakState();
+    const nowIso = new Date().toISOString();
+    const displayName =
+      (userProfile?.displayName || user.displayName || 'Defender').trim().slice(0, 100) || 'Defender';
+
+    const userPatch = {
+      xp: newXp,
+      streak: newStreak,
+      longestStreak: newLongestStreak,
+      lastStreakDay,
+      lastActiveDate: nowIso,
+    };
+
+    const mod = modules.find((m) => m.id === moduleId);
+    const lessonTitle = mod?.lessons?.find((l: any) => l.id === lessonId)?.title || lessonId;
+    const activityEntry = {
+      userId: user.uid,
+      type: 'lesson',
+      moduleId,
+      lessonId,
+      scamType: mod?.scamType || '',
+      title: `${mod?.title || 'Module'}: ${lessonTitle}`,
+      xp: xpEarned,
+      durationSec: 180,
+      timestamp: nowIso,
+    };
+
+    const committed = await commitActivityRewardBatch({
+      uid: user.uid,
+      activityLogId: logId,
+      activityEntry,
+      userPatch,
+      progressWrite: { progressId, payload },
+      weeklyStats: {
+        displayName,
+        category: userStats.category,
+        streak: newStreak,
+        xpDelta: xpEarned,
+        lessonsDelta: 1,
+      },
+    });
 
     setUserProgress((prev) => {
       const filtered = prev.filter((p) => p.moduleId !== moduleId);
       return [...filtered, payload];
     });
+    setUserStats((prev) => ({
+      ...prev,
+      xp: committed.xp,
+      streak: committed.streak,
+      longestStreak: committed.longestStreak,
+    }));
+    setUserProfile((prev) =>
+      prev
+        ? {
+            ...prev,
+            xp: committed.xp,
+            streak: committed.streak,
+            longestStreak: committed.longestStreak,
+            lastStreakDay: committed.lastStreakDay,
+            lastActivityLogId: logId,
+          }
+        : prev
+    );
 
-    const xpEarned = isNewLesson ? 50 : 0;
-    if (isNewLesson) {
-      const newXp = userStats.xp + xpEarned;
-      const newStreak = userStats.streak > 0 ? userStats.streak : 1;
-      const newLongestStreak = Math.max(userStats.longestStreak ?? 0, newStreak);
-      setUserStats((prev) => ({ ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak }));
-      setUserProfile((prev) =>
-        prev ? { ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak } : prev
-      );
-      const userPatch = {
-        xp: newXp,
-        streak: newStreak,
-        longestStreak: newLongestStreak,
-        lastActiveDate: new Date().toISOString(),
-      };
-      const mod = modules.find((m) => m.id === moduleId);
-      const lessonTitle = mod?.lessons?.find((l: any) => l.id === lessonId)?.title || lessonId;
-      const activityEntry = {
-        userId: user.uid,
-        type: 'lesson',
-        moduleId,
-        scamType: mod?.scamType || '',
-        title: `${mod?.title || 'Module'}: ${lessonTitle}`,
-        xp: xpEarned,
-        durationSec: 180,
-        timestamp: new Date().toISOString(),
-      };
-
-      await persistUserDocument(user.uid, userPatch);
-      await persistActivityRecord(user.uid, activityEntry);
-      await updateWeeklyStats({ xpDelta: xpEarned, lessonsDelta: 1, streakOverride: newStreak });
       await syncPublicProfile({
         uid: user.uid,
-        displayName: userProfile?.displayName || user.displayName || 'Defender',
+        displayName,
         avatarUrl: userProfile?.avatarUrl || '',
         category: userStats.category,
-        xp: newXp,
-        streak: newStreak,
-        longestStreak: newLongestStreak,
+        xp: committed.xp,
+        streak: committed.streak,
+        longestStreak: committed.longestStreak,
         bio: userProfile?.bio || '',
-        createdAt: userProfile?.createdAt || new Date().toISOString(),
+        createdAt: userProfile?.createdAt || nowIso,
         isPublic: userProfile?.isPublic ?? false,
       });
+
+      return { xpEarned, isNewLesson: true };
+    } finally {
+      rewardLocksRef.current.delete(logId);
     }
-    return { xpEarned, isNewLesson };
   };
 
   const handleSubmitScenario = async (
@@ -434,87 +574,137 @@ export function useAuthSession(params: {
     userAnswer: string,
     scenarioKey?: string
   ) => {
+    const targetModuleId = selectedModule?.id || scenarioKey || scamType;
     const evaluation = await evaluateScenarioApi(user, {
       scamType,
       scenarioPrompt,
       userAnswer,
-      scenarioKey: scenarioKey || selectedModule?.id || scamType,
+      scenarioKey: targetModuleId,
       userCategory: userStats.category,
     });
 
-    const xpAwarded = evaluation.xpAwarded || 0;
+    const isBasicFallback = Boolean(evaluation?.isFallback || evaluation?.feedbackMode === 'basic');
+    const existing = selectedModule
+      ? userProgress.find((p) => p.moduleId === selectedModule.id)
+      : null;
+    const logId = `${user.uid}_scenario_${targetModuleId}`;
+    let alreadyRewarded = existing?.status === 'completed' || rewardLocksRef.current.has(logId);
+
+    if (!alreadyRewarded && isRealFirebaseUser(user.uid)) {
+      alreadyRewarded = await hasActivityLogEntry(logId);
+    }
+
+    if (isBasicFallback) {
+      return { ...evaluation, xpAwarded: 0, isPreview: true, alreadyRewarded };
+    }
+
+    if (alreadyRewarded || !selectedModule) {
+      return { ...evaluation, xpAwarded: 0, alreadyRewarded: true };
+    }
+
+    rewardLocksRef.current.add(logId);
+    const safeScore = Math.min(100, Math.max(0, Math.round(Number(evaluation.score ?? 0))));
+    const xpAwarded = Math.min(150, Math.max(1, Math.round(Number(evaluation.xpAwarded ?? 90))));
+    const normalizedEval = { ...evaluation, score: safeScore, xpAwarded };
+
     const newXp = userStats.xp + xpAwarded;
-    const newStreak = userStats.streak > 0 ? userStats.streak : 1;
-    const newLongestStreak = Math.max(userStats.longestStreak ?? 0, newStreak);
-    setUserStats((prev) => ({ ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak }));
-    setUserProfile((prev) =>
-      prev ? { ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak } : prev
-    );
+    const { newStreak, newLongestStreak, lastStreakDay } = computeNextStreakState();
+    const nowIso = new Date().toISOString();
+    const displayName =
+      (userProfile?.displayName || user.displayName || 'Defender').trim().slice(0, 100) || 'Defender';
+
     const userPatch = {
       xp: newXp,
       streak: newStreak,
       longestStreak: newLongestStreak,
-      lastActiveDate: new Date().toISOString(),
+      lastStreakDay,
+      lastActiveDate: nowIso,
     };
 
-    await persistUserDocument(user.uid, userPatch);
-    await updateWeeklyStats({
-      xpDelta: xpAwarded,
-      score: typeof evaluation.score === 'number' ? evaluation.score : undefined,
-      streakOverride: newStreak,
-    });
+    const progressId = `${user.uid}_${selectedModule.id}`;
+    const mergedLessons = Array.from(
+      new Set([
+        ...(existing?.completedLessons || []),
+        ...((selectedModule.lessons || []).map((l: any) => l.id)),
+      ])
+    );
+    const payload = {
+      userId: user.uid,
+      moduleId: selectedModule.id,
+      completedLessons: mergedLessons,
+      scenarioScore: safeScore,
+      lastScenarioEvaluation: normalizedEval,
+      status: 'completed',
+      completedAt: nowIso,
+    };
+    const activityEntry = {
+      userId: user.uid,
+      type: 'moduleScenario',
+      moduleId: selectedModule.id,
+      scamType: selectedModule.scamType || scamType || '',
+      title: `${selectedModule.title} Scenario`,
+      score: safeScore,
+      xp: xpAwarded,
+      durationSec: 240,
+      timestamp: nowIso,
+    };
 
-    if (selectedModule) {
-      const progressId = `${user.uid}_${selectedModule.id}`;
-      const existing = userProgress.find((p) => p.moduleId === selectedModule.id);
-      const mergedLessons = Array.from(
-        new Set([
-          ...(existing?.completedLessons || []),
-          ...((selectedModule.lessons || []).map((l: any) => l.id)),
-        ])
+    try {
+      const committed = await commitActivityRewardBatch({
+        uid: user.uid,
+        activityLogId: logId,
+        activityEntry,
+        userPatch,
+        progressWrite: { progressId, payload },
+        weeklyStats: {
+          displayName,
+          category: userStats.category,
+          streak: newStreak,
+          xpDelta: xpAwarded,
+          score: safeScore,
+        },
+      });
+
+      setUserStats((prev) => ({
+        ...prev,
+        xp: committed.xp,
+        streak: committed.streak,
+        longestStreak: committed.longestStreak,
+      }));
+      setUserProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              xp: committed.xp,
+              streak: committed.streak,
+              longestStreak: committed.longestStreak,
+              lastStreakDay: committed.lastStreakDay,
+              lastActivityLogId: logId,
+            }
+          : prev
       );
-      const payload = {
-        userId: user.uid,
-        moduleId: selectedModule.id,
-        completedLessons: mergedLessons,
-        scenarioScore: evaluation.score,
-        lastScenarioEvaluation: evaluation,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-      };
-      const activityEntry = {
-        userId: user.uid,
-        type: 'moduleScenario',
-        moduleId: selectedModule.id,
-        scamType: selectedModule.scamType || scamType || '',
-        title: `${selectedModule.title} Scenario`,
-        score: typeof evaluation.score === 'number' ? evaluation.score : 0,
-        xp: xpAwarded,
-        durationSec: 240,
-        timestamp: new Date().toISOString(),
-      };
-      await persistProgressRecord(user.uid, progressId, payload);
-      await persistActivityRecord(user.uid, activityEntry);
       setUserProgress((prev) => {
         const filtered = prev.filter((p) => p.moduleId !== selectedModule.id);
         return [...filtered, payload];
       });
+
+      await syncPublicProfile({
+        uid: user.uid,
+        displayName,
+        avatarUrl: userProfile?.avatarUrl || '',
+        category: userStats.category,
+        xp: committed.xp,
+        streak: committed.streak,
+        longestStreak: committed.longestStreak,
+        bio: userProfile?.bio || '',
+        createdAt: userProfile?.createdAt || nowIso,
+        isPublic: userProfile?.isPublic ?? false,
+      });
+
+      return normalizedEval;
+    } finally {
+      rewardLocksRef.current.delete(logId);
     }
-
-    await syncPublicProfile({
-      uid: user.uid,
-      displayName: userProfile?.displayName || user.displayName || 'Defender',
-      avatarUrl: userProfile?.avatarUrl || '',
-      category: userStats.category,
-      xp: newXp,
-      streak: newStreak,
-      longestStreak: newLongestStreak,
-      bio: userProfile?.bio || '',
-      createdAt: userProfile?.createdAt || new Date().toISOString(),
-      isPublic: userProfile?.isPublic ?? false,
-    });
-
-    return evaluation;
   };
 
   const getStudiedTopics = useCallback(() => {
@@ -588,73 +778,131 @@ export function useAuthSession(params: {
       topicsUsed?: string[];
     }
   ) => {
-    const newXp = userStats.xp + xp;
-    const newStreak = userStats.streak > 0 ? userStats.streak : 1;
-    const newLongestStreak = Math.max(userStats.longestStreak ?? 0, newStreak);
-    setUserStats((prev) => ({ ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak }));
-    setUserProfile((prev) =>
-      prev ? { ...prev, xp: newXp, streak: newStreak, longestStreak: newLongestStreak } : prev
-    );
-
+    if (details?.evaluation?.isFallback || details?.evaluation?.feedbackMode === 'basic') {
+      return;
+    }
     const todayStr = new Date().toISOString().slice(0, 10);
     const weekId = getWeekId(new Date());
     const isWeekly = details?.type === 'weekly' || challengeId.startsWith('weekly');
-    const challengeTitle =
-      details?.title || todayChallenge?.title || (isWeekly ? 'Weekly Defense Challenge' : 'Daily Defense Challenge');
+    const safeScore = Math.min(100, Math.max(0, Math.round(score)));
+    const safeXp = Math.min(isWeekly ? 500 : 150, Math.max(1, Math.round(xp)));
+    const logId = isWeekly ? `${user.uid}_weekly_${weekId}` : `${user.uid}_daily_${todayStr}`;
+    if (rewardLocksRef.current.has(logId)) {
+      return;
+    }
+    if (isRealFirebaseUser(user.uid)) {
+      const alreadyCommitted = await hasActivityLogEntry(logId);
+      if (alreadyCommitted) {
+        return;
+      }
+    }
+
+    rewardLocksRef.current.add(logId);
+    const challengeDocId = `${user.uid}_${isWeekly ? weekId + '_weekly' : todayStr}`;
+    const challengeTitle = String(
+      details?.title || todayChallenge?.title || (isWeekly ? 'Weekly Defense Challenge' : 'Daily Defense Challenge')
+    ).slice(0, 200);
+    const safeTopicsUsed = (Array.isArray(details?.topicsUsed) ? details.topicsUsed : getStudiedTopics())
+      .map((t) => String(t))
+      .slice(0, 30);
+    const safeResponses = (Array.isArray(details?.userResponses) ? details.userResponses : [])
+      .map((r) => String(r))
+      .slice(0, 10);
+
+    const newXp = userStats.xp + safeXp;
+    const { newStreak, newLongestStreak, lastStreakDay } = computeNextStreakState();
+    const nowIso = new Date().toISOString();
+    const displayName =
+      (userProfile?.displayName || user.displayName || 'Defender').trim().slice(0, 100) || 'Defender';
 
     const userPatch = {
       xp: newXp,
       streak: newStreak,
       longestStreak: newLongestStreak,
-      lastActiveDate: new Date().toISOString(),
+      lastStreakDay,
+      lastActiveDate: nowIso,
       ...(isWeekly ? { pendingWeeklyChallenge: null } : { pendingDailyChallenge: null }),
     };
 
-    const challengeDocId = `${user.uid}_${isWeekly ? weekId + '_weekly' : todayStr}`;
     const challengePayload = {
       userId: user.uid,
       date: todayStr,
       weekId,
       type: isWeekly ? 'weekly' : 'daily',
       title: challengeTitle,
-      scenarioKey: details?.scenarioKey || '',
-      topicsUsed: details?.topicsUsed || getStudiedTopics(),
+      scenarioKey: String(details?.scenarioKey || '').slice(0, 128),
+      topicsUsed: safeTopicsUsed,
       scenario: details?.scenario || todayChallenge || {},
       evaluation: details?.evaluation || null,
-      userResponses: details?.userResponses || [],
+      userResponses: safeResponses,
       status: 'completed',
-      score,
-      xpAwarded: xp,
-      completedAt: new Date().toISOString(),
+      score: safeScore,
+      xpAwarded: safeXp,
+      completedAt: nowIso,
     };
 
-    const activityPayload = {
+    const activityPayload: Record<string, any> = {
       userId: user.uid,
       type: isWeekly ? 'weekly' : 'daily',
-      scamType: details?.scenario?.scamType || '',
+      ...(isWeekly ? { weekId } : { date: todayStr }),
+      scamType: String(details?.scenario?.scamType || '').slice(0, 64),
       title: challengeTitle,
-      score,
-      xp,
+      score: safeScore,
+      xp: safeXp,
       durationSec: isWeekly ? 420 : 210,
-      timestamp: new Date().toISOString(),
+      timestamp: nowIso,
     };
 
-    await persistUserDocument(user.uid, userPatch);
-    await persistChallengeRecord(user.uid, challengeDocId, challengePayload);
-    await persistActivityRecord(user.uid, activityPayload);
-    await updateWeeklyStats({ xpDelta: xp, score, streakOverride: newStreak });
-    await syncPublicProfile({
-      uid: user.uid,
-      displayName: userProfile?.displayName || user.displayName || 'Defender',
-      avatarUrl: userProfile?.avatarUrl || '',
-      category: userStats.category,
-      xp: newXp,
-      streak: newStreak,
-      longestStreak: newLongestStreak,
-      bio: userProfile?.bio || '',
-      createdAt: userProfile?.createdAt || new Date().toISOString(),
-      isPublic: userProfile?.isPublic ?? false,
-    });
+    try {
+      const committed = await commitActivityRewardBatch({
+        uid: user.uid,
+        activityLogId: logId,
+        activityEntry: activityPayload,
+        userPatch,
+        challengeWrite: { challengeDocId, payload: challengePayload },
+        weeklyStats: {
+          displayName,
+          category: userStats.category,
+          streak: newStreak,
+          xpDelta: safeXp,
+          score: safeScore,
+        },
+      });
+
+      setUserStats((prev) => ({
+        ...prev,
+        xp: committed.xp,
+        streak: committed.streak,
+        longestStreak: committed.longestStreak,
+      }));
+      setUserProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              xp: committed.xp,
+              streak: committed.streak,
+              longestStreak: committed.longestStreak,
+              lastStreakDay: committed.lastStreakDay,
+              lastActivityLogId: logId,
+            }
+          : prev
+      );
+
+      await syncPublicProfile({
+        uid: user.uid,
+        displayName,
+        avatarUrl: userProfile?.avatarUrl || '',
+        category: userStats.category,
+        xp: committed.xp,
+        streak: committed.streak,
+        longestStreak: committed.longestStreak,
+        bio: userProfile?.bio || '',
+        createdAt: userProfile?.createdAt || nowIso,
+        isPublic: userProfile?.isPublic ?? false,
+      });
+    } finally {
+      rewardLocksRef.current.delete(logId);
+    }
   };
 
   const handleUpdateProfile = async (updatedFields: Partial<UserProfileData>) => {
@@ -730,6 +978,8 @@ export function useAuthSession(params: {
               xp: 0,
               streak: 0,
               longestStreak: 0,
+              lastStreakDay: 0,
+              lastActivityLogId: null,
             }
           : prev
       );

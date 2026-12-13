@@ -32,6 +32,15 @@ export function getCachedAiPayload<T>(key: string): T | null {
 }
 
 export function setCachedAiPayload(key: string, payload: unknown): void {
+  if (
+    !payload ||
+    (typeof payload === 'object' &&
+      ((payload as Record<string, unknown>).isFallback === true ||
+        (payload as Record<string, unknown>).feedbackMode === 'basic' ||
+        Boolean((payload as Record<string, unknown>).error)))
+  ) {
+    return;
+  }
   if (aiResponseCache.size >= AI_CACHE_MAX_ENTRIES) {
     const oldestKey = aiResponseCache.keys().next().value;
     if (oldestKey) aiResponseCache.delete(oldestKey);

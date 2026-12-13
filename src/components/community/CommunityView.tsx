@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import {
   ShieldAlert,
+  ShieldCheck,
   Plus,
   ThumbsUp,
   Flag,
@@ -17,13 +18,16 @@ import {
   EyeOff,
   AlertTriangle,
   CheckCircle2,
+  XCircle,
   Loader2,
   ChevronDown,
   ChevronUp,
   Lock,
   X,
   MessageSquareWarning,
+  RefreshCw,
 } from 'lucide-react';
+import { PageHeader } from '../layout/PageHeader';
 import {
   COMMUNITY_PAGE_SIZE,
   DESCRIPTION_MAX_LENGTH,
@@ -41,12 +45,17 @@ import {
   type ScamTypeValue,
 } from '../../types/community';
 import {
+  checkUserIsAdmin,
   createCommunityReport,
   deleteCommunityReport,
   fetchCommunityFeedPage,
+  fetchFlaggedReportsForModeration,
   fetchUserCommunityMeta,
   flagCommunityReport,
+  isReportVisibleInFeed,
+  moderateCommunityReport,
   toggleHelpfulVote,
+  type FlaggedReportModerationItem,
 } from '../../services/communityService';
 import { EmptyStateCard, ErrorStateCard } from '../common/StateFeedback';
 
@@ -159,6 +168,15 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Admin moderation state (hidden from non-admins)
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [activeTab, setActiveTab] = useState<'feed' | 'moderation'>('feed');
+  const [moderationItems, setModerationItems] = useState<FlaggedReportModerationItem[]>([]);
+  const [moderationLoading, setModerationLoading] = useState(false);
+  const [moderationError, setModerationError] = useState<string | null>(null);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const [modConfirmDeleteId, setModConfirmDeleteId] = useState<string | null>(null);
+
   const fetchNonceRef = useRef(0);
 
   const moduleByScamType = useMemo(() => {
@@ -208,6 +226,42 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   useEffect(() => {
     loadInitialFeed();
   }, [loadInitialFeed]);
+
+  const loadModerationQueue = useCallback(async () => {
+    if (!uid) return;
+    setModerationLoading(true);
+    setModerationError(null);
+    try {
+      const items = await fetchFlaggedReportsForModeration(uid);
+      setModerationItems(items);
+    } catch (err) {
+      setModerationError(getFriendlyError(err, 'Unable to load flagged reports.'));
+    } finally {
+      setModerationLoading(false);
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsAdmin(false);
+    setActiveTab('feed');
+    setModerationItems([]);
+    setModerationError(null);
+
+    if (!uid) return;
+
+    checkUserIsAdmin(uid).then((admin) => {
+      if (cancelled) return;
+      setIsAdmin(admin);
+      if (admin) {
+        loadModerationQueue();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, loadModerationQueue]);
 
   const handleLoadMore = async () => {
     if (!uid || loadingMore || !hasMore) return;
@@ -404,7 +458,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
               ? { ...item, flagCount: item.flagCount + 1 }
               : item
           )
-          .filter((item) => item.flagCount < HIDDEN_FLAG_THRESHOLD)
+          .filter((item) => isReportVisibleInFeed(item))
       );
 
       onShowToast?.('success', 'Report flagged for review.');
@@ -420,9 +474,11 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     if (!uid || deletingId) return;
     setDeletingId(reportId);
     try {
-      await deleteCommunityReport({ uid, reportId });
+      await deleteCommunityReport({ uid, reportId, isAdmin });
       setReports((prev) => prev.filter((item) => item.id !== reportId));
+      setModerationItems((prev) => prev.filter((item) => item.report.id !== reportId));
       setConfirmDeleteId(null);
+      setModConfirmDeleteId(null);
       onShowToast?.('success', 'Report deleted.');
     } catch (err) {
       onShowToast?.('error', getFriendlyError(err, 'Could not delete report.'));
@@ -431,6 +487,44 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
     }
   };
 
+  const handleModerateReport = async (reportId: string, status: 'approved' | 'removed') => {
+    if (!uid || !isAdmin || moderatingId) return;
+    setModeratingId(reportId);
+    try {
+      await moderateCommunityReport({ uid, reportId, status });
+      setModerationItems((prev) =>
+        prev.map((item) =>
+          item.report.id === reportId
+            ? { ...item, report: { ...item.report, moderationStatus: status } }
+            : item
+        )
+      );
+      if (status === 'removed') {
+        setReports((prev) => prev.filter((item) => item.id !== reportId));
+      } else {
+        loadInitialFeed();
+      }
+      onShowToast?.(
+        'success',
+        status === 'approved'
+          ? 'Report approved and visible in the community feed.'
+          : 'Report removed and hidden from all users.'
+      );
+    } catch (err) {
+      onShowToast?.('error', getFriendlyError(err, 'Could not update moderation status.'));
+    } finally {
+      setModeratingId(null);
+    }
+  };
+
+  const pendingModerationCount = useMemo(
+    () =>
+      moderationItems.filter(
+        (item) => (item.report.moderationStatus || 'visible') === 'visible'
+      ).length,
+    [moderationItems]
+  );
+
   const remainingToday = Math.max(0, MAX_DAILY_REPORTS - todayReportCount);
   const controlHeight = isSenior ? 'min-h-[50px]' : 'min-h-[44px]';
   const bodyText = isSenior ? 'text-base leading-relaxed' : 'text-sm leading-relaxed';
@@ -438,49 +532,264 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
 
   return (
     <div className="aegis-fade-in space-y-6 pb-16">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden aegis-card p-6 sm:p-8">
-        <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
-          <img
-            src="/images/community_banner.svg"
-            alt="Community scam reporting and network defense banner illustration"
-            loading="lazy"
-            className="w-full h-full object-cover"
-          />
-        </div>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-600 dark:text-sky-400">
-              <MessageSquareWarning className="w-4 h-4" />
-              <span>Community Defense Feed</span>
-            </div>
-            <h1 className={`${isSenior ? 'text-2xl sm:text-3xl' : 'text-2xl'} font-extrabold tracking-tight text-slate-900 dark:text-slate-100`}>
-              Community Scam Reports
-            </h1>
-            <p className={`${isSenior ? 'text-base' : 'text-sm'} text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed`}>
-              Read real scam attempts reported by fellow defenders and share what you spotted to help protect others.
-            </p>
-          </div>
+      <PageHeader
+        patterned
+        isSenior={isSenior}
+        icon={<MessageSquareWarning className="w-5 h-5" />}
+        eyebrow={`Community Defense Feed · ${remainingToday} of ${MAX_DAILY_REPORTS} daily reports remaining`}
+        title="Community Scam Reports"
+        description="Read real scam attempts reported by fellow defenders and share what you spotted to help protect others."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setFormSuccess(null);
+              setFormError(null);
+              setFormOpen((prev) => !prev);
+            }}
+            className={`${isSenior ? 'min-h-[54px] px-6 text-base' : 'min-h-[44px] px-5 text-sm'} rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold shadow-xs inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap`}
+          >
+            {formOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            <span>{formOpen ? 'Close Form' : 'Report a Scam'}</span>
+          </button>
+        }
+      />
 
-          <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
+      {/* Admin-only Tab Bar (hidden from everyone else) */}
+      {isAdmin && (
+        <div
+          role="tablist"
+          aria-label="Community views"
+          className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'feed'}
+            onClick={() => setActiveTab('feed')}
+            className={`${isSenior ? 'min-h-[44px] px-4 text-base' : 'min-h-[38px] px-3.5 text-xs'} rounded-lg font-bold transition-colors cursor-pointer ${
+              activeTab === 'feed'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Community Feed
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'moderation'}
+            onClick={() => {
+              setActiveTab('moderation');
+              loadModerationQueue();
+            }}
+            className={`${isSenior ? 'min-h-[44px] px-4 text-base' : 'min-h-[38px] px-3.5 text-xs'} rounded-lg font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeTab === 'moderation'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>Moderation</span>
+            {pendingModerationCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 text-[11px] font-extrabold tabular-nums">
+                {pendingModerationCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Admin Moderation Queue */}
+      {isAdmin && activeTab === 'moderation' ? (
+        <section aria-label="Moderation queue" className="space-y-4">
+          <div className="aegis-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className={`${isSenior ? 'text-xl' : 'text-base'} font-extrabold text-slate-900 dark:text-slate-100`}>
+                Flagged Reports ({HIDDEN_FLAG_THRESHOLD}+ Flags)
+              </h2>
+              <p className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-600 dark:text-slate-400`}>
+                Approve legitimate reports to restore feed visibility, remove unsafe posts, or permanently delete them.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => {
-                setFormSuccess(null);
-                setFormError(null);
-                setFormOpen((prev) => !prev);
-              }}
-              className={`${isSenior ? 'min-h-[54px] px-6 text-base' : 'min-h-[44px] px-5 text-sm'} rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-xs inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap`}
+              disabled={moderationLoading}
+              onClick={loadModerationQueue}
+              className={`${isSenior ? 'min-h-[48px] px-4 text-base' : 'min-h-[40px] px-3.5 text-xs'} rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60`}
             >
-              {formOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              <span>{formOpen ? 'Close Form' : 'Report a Scam'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${moderationLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
-            <span className={`${isSenior ? 'text-sm' : 'text-xs'} text-slate-500 dark:text-slate-400 font-medium tabular-nums`}>
-              {remainingToday} of {MAX_DAILY_REPORTS} daily reports remaining
-            </span>
           </div>
-        </div>
-      </div>
+
+          {moderationLoading ? (
+            <div className="aegis-card p-8 flex items-center justify-center gap-3 text-slate-600 dark:text-slate-300">
+              <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
+              <span className={bodyText}>Loading flagged reports...</span>
+            </div>
+          ) : moderationError ? (
+            <ErrorStateCard
+              title="Could not load moderation queue"
+              message={moderationError}
+              onRetry={loadModerationQueue}
+              retrying={moderationLoading}
+              isSenior={isSenior}
+            />
+          ) : moderationItems.length === 0 ? (
+            <EmptyStateCard
+              icon={<ShieldCheck className="w-6 h-6" />}
+              title="No flagged reports"
+              description={`No community reports currently have ${HIDDEN_FLAG_THRESHOLD} or more flags.`}
+              isSenior={isSenior}
+            />
+          ) : (
+            <div className="space-y-4">
+              {moderationItems.map(({ report, flags }) => {
+                const status = report.moderationStatus || 'visible';
+                const isBusy = moderatingId === report.id || deletingId === report.id;
+                const isConfirmingDel = modConfirmDeleteId === report.id;
+
+                return (
+                  <article key={report.id} className="aegis-card p-5 sm:p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold tabular-nums inline-flex items-center gap-1">
+                          <Flag className="w-3.5 h-3.5" />
+                          <span>{report.flagCount} flags</span>
+                        </span>
+                        <span
+                          className={`px-2.5 py-1 rounded-lg font-bold ${
+                            status === 'approved'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                              : status === 'removed'
+                                ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {status === 'approved'
+                            ? 'Approved (Visible)'
+                            : status === 'removed'
+                              ? 'Removed (Hidden)'
+                              : 'Pending Review'}
+                        </span>
+                        <span className="font-semibold text-sky-700 dark:text-sky-300">
+                          {getScamTypeLabel(report.scamType)}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                        <span>{report.authorName}</span>
+                        <span>·</span>
+                        <span>{formatReportDate(report.createdAt)}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h3 className={`${isSenior ? 'text-xl' : 'text-lg'} font-extrabold text-slate-900 dark:text-slate-100 break-words`}>
+                        {report.title}
+                      </h3>
+                      <p className={`${bodyText} text-slate-700 dark:text-slate-300 whitespace-pre-line break-words`}>
+                        {report.description}
+                      </p>
+                    </div>
+
+                    {/* Flag Reasons */}
+                    <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/60 space-y-2">
+                      <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                        Flag Reasons ({flags.length})
+                      </p>
+                      {flags.length === 0 ? (
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          No detailed flag notes found.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {flags.map((flagItem) => (
+                            <li
+                              key={flagItem.id}
+                              className="text-xs text-slate-700 dark:text-slate-200 flex items-start justify-between gap-3"
+                            >
+                              <span className="break-words">• {flagItem.reason}</span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                                {formatReportDate(flagItem.createdAt)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* Moderation Actions */}
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <button
+                        type="button"
+                        disabled={isBusy || status === 'approved'}
+                        onClick={() => handleModerateReport(report.id, 'approved')}
+                        className={`${isSenior ? 'min-h-[48px] px-4 text-base' : 'min-h-[40px] px-3.5 text-xs'} rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer`}
+                      >
+                        {moderatingId === report.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Approve</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy || status === 'removed'}
+                        onClick={() => handleModerateReport(report.id, 'removed')}
+                        className={`${isSenior ? 'min-h-[48px] px-4 text-base' : 'min-h-[40px] px-3.5 text-xs'} rounded-xl font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer`}
+                      >
+                        {moderatingId === report.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        <span>Remove</span>
+                      </button>
+
+                      {!isConfirmingDel ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setModConfirmDeleteId(report.id)}
+                          className={`${isSenior ? 'min-h-[48px] px-4 text-base' : 'min-h-[40px] px-3.5 text-xs'} rounded-xl font-semibold border border-rose-200 dark:border-rose-900/70 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingId === report.id}
+                            onClick={() => handleDeleteReport(report.id)}
+                            className={`${isSenior ? 'min-h-[48px] px-4 text-base' : 'min-h-[40px] px-3.5 text-xs'} rounded-xl font-bold bg-rose-600 hover:bg-rose-700 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60`}
+                          >
+                            {deletingId === report.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            <span>Confirm Delete</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === report.id}
+                            onClick={() => setModConfirmDeleteId(null)}
+                            className={`${isSenior ? 'min-h-[48px] px-3 text-base' : 'min-h-[40px] px-3 text-xs'} rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold transition-colors cursor-pointer`}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
 
       {/* Form Success Banner */}
       {formSuccess && (
@@ -1049,7 +1358,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       </button>
                     )}
 
-                    {isAuthor && !isConfirmingDelete && (
+                    {(isAuthor || isAdmin) && !isConfirmingDelete && (
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(report.id)}
@@ -1060,7 +1369,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
                       </button>
                     )}
 
-                    {isAuthor && isConfirmingDelete && (
+                    {(isAuthor || isAdmin) && isConfirmingDelete && (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1181,6 +1490,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );
